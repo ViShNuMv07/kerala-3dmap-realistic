@@ -1,0 +1,18 @@
+{
+  "name": "kerala-3dmap-realistic",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Realistic 3D property map of Civil Lines, Kerala. Builds to a single self-contained index.html.",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "map": "python3 tools/build_map.py",
+    "test": "node test/admin_test.mjs && node test/feature_test.mjs && node test/layout_test.mjs && node test/guard_test.mjs",
+    "fps": "node test/fps_test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "puppeteer-core": "^24.43.1",
+    "three": "0.170.0"
+  }
+}

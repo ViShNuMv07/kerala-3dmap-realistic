@@ -1,0 +1,19 @@
+[out:json][timeout:60][bbox:25.4268,81.8124,25.4704,81.8610];
+(
+  way["railway"~"^(rail|platform)$"];
+  way["highway"]["bridge"];
+  way["highway"]["oneway"="yes"]["highway"~"^(primary|secondary|tertiary)$"];
+  node["amenity"~"^(hospital|school|college|university|place_of_worship|bank|police|post_office|cinema|marketplace|bus_station|courthouse|library|townhall|restaurant|cafe|fuel)$"]["name"];
+  way["amenity"~"^(hospital|school|college|university|place_of_worship|bank|police|post_office|cinema|marketplace|bus_station|courthouse|library|townhall)$"]["name"];
+  node["shop"~"^(mall|supermarket|department_store)$"]["name"];
+  way["shop"~"^(mall|supermarket|department_store)$"]["name"];
+  node["tourism"~"^(hotel|museum|attraction)$"]["name"];
+  way["tourism"~"^(hotel|museum|attraction)$"]["name"];
+  node["railway"="station"];
+  way["building"]["name"];
+  way["building"]["building:levels"];
+  way["landuse"];
+  way["natural"="water"];
+  way["waterway"];
+);
+out tags geom qt;
