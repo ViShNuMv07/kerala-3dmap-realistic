@@ -2,7 +2,7 @@
   "name": "kerala-3dmap-realistic",
   "version": "2.0.0",
   "private": true,
-  "description": "Realistic 3D property map of Civil Lines, Kerala. Builds to a single self-contained index.html.",
+  "description": "Realistic 3D property map of Thalassery, Kerala. Builds to a single self-contained index.html.",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",

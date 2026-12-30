@@ -52,7 +52,7 @@ function applyMode() {
 }
 
 function downloadSite() {
-  const html = buildPage({ title: STATE.brand || 'Kerala properties', css: $('css').textContent, state: JSON.stringify(STATE).replace(/</g, '\\u003c'), map: $('mapdata').textContent, earth: $('earth').textContent, app: $('app').textContent });
+  const html = buildPage({ title: STATE.brand || 'Thalassery properties', css: $('css').textContent, state: JSON.stringify(STATE).replace(/</g, '\\u003c'), map: $('mapdata').textContent, earth: $('earth').textContent, app: $('app').textContent });
   const u = URL.createObjectURL(new Blob([html], { type: 'text/html' })), a = document.createElement('a');
   a.href = u; a.download = 'index.html'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000);
   ctx.dirty = false; document.body.classList.remove('dirty');

@@ -11,28 +11,28 @@ export function getRoutes() { if (!routes.length) buildRoutes(); return routes; 
 function buildRoutes() {
   if (routes.length) return;
   for (const refs of MAP.rt) {
-    const xs = [], ys = [], hw = []; let oneway = true;
+    const xs = [], ys = [], hw = [], nm = []; let oneway = true;
     for (const ref of refs) {
       const r = ROADS[Math.abs(ref) - 1]; if (!r) continue;
       const n = r.pts.length / 2, rev = ref < 0; if (!r.oneway) oneway = false;
       for (let i = 0; i < n; i++) {
         const k = rev ? n - 1 - i : i, x = r.pts[k * 2], z = r.pts[k * 2 + 1];
         if (xs.length && Math.hypot(x - xs[xs.length - 2], z - xs[xs.length - 1]) < 0.05) continue;
-        xs.push(x, z); ys.push(r.ys ? r.ys[k] : 0); hw.push(r.hw);
+        xs.push(x, z); ys.push(r.ys ? r.ys[k] : 0); hw.push(r.hw); nm.push(r.nm);
       }
     }
     const n = xs.length / 2; if (n < 2) continue;
     const cum = new Float32Array(n); for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(xs[i * 2] - xs[i * 2 - 2], xs[i * 2 + 1] - xs[i * 2 - 1]);
     if (cum[n - 1] < 120) continue;
-    routes.push({ p: new Float32Array(xs), y: new Float32Array(ys), hw: new Float32Array(hw), cum, L: cum[n - 1], n, oneway });
+    routes.push({ p: new Float32Array(xs), y: new Float32Array(ys), hw: new Float32Array(hw), nm, cum, L: cum[n - 1], n, oneway });
   }
 }
 
-// kind: length, height, width scale of the base car, speed factor, colours
+// kind: length, height, width scale of the base car, speed factor, colours, roof (left out: dark glass)
 const KINDS = [
   { w: 0.36, s: [1.0, 1.0, 1.0], v: 1.0, c: [0xe9e9e6, 0xe9e9e6, 0xdcdcd8, 0xb9bcc0, 0x8d9196, 0x2a2c30, 0x8c2a22, 0x2c4f86, 0x6b5a48, 0xc9c2b0] },   // car
   { w: 0.12, s: [1.1, 1.18, 1.06], v: 1.0, c: [0xe6e6e2, 0x2b2d31, 0x9a9da2, 0x3c4a5a, 0x7a2f28] },                                                   // suv
-  { w: 0.20, s: [0.62, 1.08, 0.78], v: 0.78, c: [0x3f7a3c, 0x3f7a3c, 0xd2ae1e, 0x2e6fb0, 0xb83a2e] },                                                 // auto / e-rickshaw
+  { w: 0.20, s: [0.62, 1.08, 0.78], v: 0.78, c: [0x191a1c, 0x191a1c, 0x191a1c, 0x24262a, 0x2f5d3a], top: 0xe0ae17 },                                  // auto rickshaw: black with a yellow hood
   { w: 0.20, s: [0.44, 0.92, 0.36], v: 1.05, c: [0x1f2023, 0x3a2a22, 0x7f1d1a, 0x26364a, 0x55585c] },                                                 // motorbike
   { w: 0.05, s: [2.45, 1.9, 1.42], v: 0.8, c: [0xb5382c, 0xe4e0d4, 0x2e5d9c, 0xd98a1f] },                                                             // bus
   { w: 0.07, s: [1.5, 1.6, 1.25], v: 0.82, c: [0xc0752a, 0x4d6a86, 0xd8d4c8, 0x8a8f7a] },                                                             // truck / tempo
@@ -53,10 +53,10 @@ export function buildTraffic() {
   N = TIER === 2 ? 950 : TIER === 1 ? 520 : 220;
   const rnd = rng(7007), total = routes.reduce((a, r) => a + r.L * (r.oneway ? 1 : 2), 0);
   cars = [];
-  const col = new THREE.Color();
-  im = new THREE.InstancedMesh(carGeometry(), patch(new THREE.MeshLambertMaterial({ color: 0xffffff }), {
-    vPars: 'attribute float aPart;varying float vPart;', vMain: 'vPart=aPart;', fPars: 'varying float vPart;',
-    fColor: 'if(vPart<-0.5)diffuseColor.rgb=vec3(0.012);else if(vPart<0.5)diffuseColor.rgb=vec3(0.035,0.045,0.055);',
+  const col = new THREE.Color(), tops = new Float32Array(N * 3), carG = carGeometry(); carG.setAttribute('aTop', new THREE.InstancedBufferAttribute(tops, 3));
+  im = new THREE.InstancedMesh(carG, patch(new THREE.MeshLambertMaterial({ color: 0xffffff }), {
+    vPars: 'attribute float aPart;attribute vec3 aTop;varying float vPart;varying vec3 vTop;', vMain: 'vPart=aPart;vTop=aTop;', fPars: 'varying float vPart;varying vec3 vTop;',
+    fColor: 'if(vPart<-0.5)diffuseColor.rgb=vec3(0.012);else if(vPart<0.5)diffuseColor.rgb=vTop;',
   }), N);
   for (const [ri, R] of routes.entries()) {
     for (const dir of R.oneway ? [1] : [1, -1]) {
@@ -64,7 +64,7 @@ export function buildTraffic() {
       for (let q = 0; q < n && cars.length < N; q++) {
         let t = rnd(), ki = 0; while (ki < KINDS.length - 1 && t > KINDS[ki].w) { t -= KINDS[ki].w; ki++; }
         const K = KINDS[ki];
-        col.setHex(K.c[Math.floor(rnd() * K.c.length)]); im.setColorAt(cars.length, col);
+        col.setHex(K.c[Math.floor(rnd() * K.c.length)]); im.setColorAt(cars.length, col); if (K.top) col.setHex(K.top); else col.setRGB(0.035, 0.045, 0.055); col.toArray(tops, cars.length * 3);
         cars.push({ ri, dir, s: (q + rnd() * 0.7) / n * R.L, v: v * K.v * (0.94 + rnd() * 0.12), lane: R.oneway ? (rnd() < 0.5 ? -0.42 : 0.42) : (rnd() < 0.42 ? 0.72 : 0.36), sx: K.s[0], sy: K.s[1], sz: K.s[2], seg: 0, hx: 1, hz: 0 });
       }
     }

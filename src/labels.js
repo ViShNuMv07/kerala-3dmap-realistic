@@ -1,5 +1,5 @@
-// Names on the map: streets (turned to follow the road), parks, well-known places from the map data,
-// and the owner's own labels. Labels are plain DOM elements projected every frame; a light collision
+// Names on the map: neighbourhoods, streets (turned to follow the road), parks, well-known places from the map data,
+// the sea, and the owner's own labels. Labels are plain DOM elements projected every frame; a light collision
 // pass keeps them from piling up.
 import { THREE, $, STATE, MAP, ctx, P, nameOf, esc, on } from './core.js';
 import { ROADS } from './geo.js';
@@ -28,6 +28,9 @@ function autoLabels() {
     arr.sort((a, b) => b.L - a.L); const kept = [];
     for (const o of arr) { if (kept.length >= 4) break; if (kept.some(k => Math.hypot(k.x - o.x, k.z - o.z) < 420)) continue; kept.push(o); AUTO.push({ kind: 'street', name: nameOf(nm), x: o.x, z: o.z, y: o.y, dx: o.dx, dz: o.dz, pri: (o.main ? 30 : 10) + Math.min(20, o.L / 40) }); }
   }
+  // neighbourhoods, and the sea
+  for (const [nm, x, z, pri] of MAP.pl) AUTO.push({ kind: 'area', name: nameOf(nm), x, z, y: 14, pri: pri + 8, far: 4200 });
+  for (const [x, z] of [[-1980, -760], [-900, 1500], [500, 2900]]) AUTO.push({ kind: 'sea', name: 'Arabian Sea', x, z, y: 0, pri: 95, far: 9000 });       // one of them at a time
   // parks and grounds
   const seen = new Set();
   for (const a of AREAS) {
@@ -46,11 +49,11 @@ export function buildLabels() {
   const box = $('labels'); box.textContent = ''; LB = [];
   const S = STATE.set || {}, mine = [];
   const add = o => {
-    const el = document.createElement(o.kind === 'street' ? 'div' : 'button'); el.className = 'lbl ' + (o.kind === 'street' ? 'street' : 'place') + (o.own ? ' own' : '');
-    if (o.kind === 'street') el.textContent = o.name;
+    const plain = o.kind === 'street' || o.kind === 'area' || o.kind === 'sea', el = document.createElement(plain ? 'div' : 'button'); el.className = 'lbl ' + (plain ? o.kind : 'place') + (o.own ? ' own' : '');
+    if (plain) el.textContent = o.name;
     else { el.type = 'button'; el.tabIndex = -1; el.innerHTML = '<i class="pg ' + (o.cat || 'place') + '">' + glyph(o.cat || 'place') + '</i><span>' + esc(o.name) + '</span>'; el.onclick = () => { flyToPoint(o.x, 0, o.z, 70, 1.8); if (isPhone()) setPanel(false); }; }
-    box.appendChild(el); o.el = el; o.vis = false; o.w = Math.min(230, o.name.length * 6.6 + (o.kind === 'street' ? 8 : 30)); o.h = 20;
-    if (o.kind !== 'street' && !o.y) { const bi = buildingAt(o.x, o.z); o.y = (bi < 0 ? 0 : B[bi].h) + 9; }
+    box.appendChild(el); o.el = el; o.vis = false; o.w = o.kind === 'sea' ? 190 : o.kind === 'area' ? o.name.length * 10.5 : Math.min(230, o.name.length * 6.6 + (o.kind === 'street' ? 8 : 30)); o.h = 20;
+    if (!plain && !o.y) { const bi = buildingAt(o.x, o.z); o.y = (bi < 0 ? 0 : B[bi].h) + 9; }
     LB.push(o);
   };
   for (const c of STATE.labels || []) {
@@ -64,7 +67,7 @@ export function buildLabels() {
   }
   const norm = s => s.toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-z0-9]+/g, '');
   const same = (m, a) => {
-    if ((m.kind === 'street') !== (a.kind === 'street')) return false;
+    if (a.kind === 'sea' || (m.kind === 'street') !== (a.kind === 'street')) return false;
     const d = Math.hypot(m.x - a.x, m.z - a.z), nm = norm(m.name), na = norm(a.name);
     if (a.kind === 'street') return nm === na;
     return d < 45 || (d < 160 && nm.length > 3 && na.length > 3 && (nm.includes(na.slice(0, 8)) || na.includes(nm.slice(0, 8))));
@@ -91,16 +94,16 @@ export function labelStep() {
   if (decide) {
     used.length = 0; for (const id of UI) { const e = $(id); if (!e) continue; const r = e.getBoundingClientRect(); if (r.width > 0 && r.height > 0) used.push([r.left + r.width / 2, r.top + r.height / 2, r.width, r.height]); }
     for (const e of $('tags').children) { if (!e._on) continue; const r = e.getBoundingClientRect(); used.push([r.left + r.width / 2, r.top + r.height / 2 + 6, r.width, r.height + 12]); }     // price tags come first: names step aside
-    let nP = 0, nS = 0; const maxP = isPhone() ? 14 : 30, maxS = isPhone() ? 10 : 22, camH = cp.y;
+    let nP = 0, nS = 0, nA = 0, nSea = 0; const maxA = isPhone() ? 4 : 9, maxP = isPhone() ? 14 : 30, maxS = isPhone() ? 10 : 22, camH = cp.y;
     for (const b of LB) {
       let want = false;
       if (live) {
         const d = Math.hypot(b.x - cp.x, b.y - cp.y, b.z - cp.z); b.d = d;
-        if (b.kind === 'street' ? d < (b.own ? 1600 : 950) && nS < maxS && camH < 900 : d < b.far && nP < maxP) {
+        if (b.kind === 'street' ? d < (b.own ? 1600 : 950) && nS < maxS && camH < 900 : b.kind === 'area' ? d < b.far && d > 260 && camH > 90 && nA < maxA : b.kind === 'sea' ? !nSea && d < b.far && camH > 60 : d < b.far && nP < maxP) {
           v.set(b.x, b.y, b.z).project(cam);
           if (v.z < 1 && Math.abs(v.x) < 0.98 && Math.abs(v.y) < 0.96) {
             const sx = (v.x * 0.5 + 0.5) * W, sy = (-v.y * 0.5 + 0.5) * H;
-            if (sx - b.w / 2 > 4 && sx + b.w / 2 < W - 4 && !clash(sx, sy, b.w, b.kind === 'street' ? 26 : b.h)) { want = true; if (b.kind === 'street') nS++; else nP++; }
+            if (sx - b.w / 2 > 4 && sx + b.w / 2 < W - 4 && !clash(sx, sy, b.w, b.kind === 'street' ? 26 : b.h)) { want = true; if (b.kind === 'street') nS++; else if (b.kind === 'area') nA++; else if (b.kind === 'sea') nSea++; else nP++; }
           }
         }
       }

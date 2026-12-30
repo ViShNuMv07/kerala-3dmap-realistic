@@ -6,7 +6,7 @@ export const $ = id => document.getElementById(id);
 export const STATE = JSON.parse($('state').textContent);
 export const MAP = JSON.parse($('mapdata').textContent);
 
-// local metric frame: x east, z south, y up; origin at Civil Lines
+// local metric frame: x east, z south, y up; origin in the middle of Thalassery
 export const LON0 = MAP.o[0], LAT0 = MAP.o[1], KX = MAP.k[0], KY = MAP.k[1];
 export const P = (lon, lat) => [(lon - LON0) * KX, -(lat - LAT0) * KY];
 export const LL = (x, z) => [LON0 + x / KX, LAT0 - z / KY];

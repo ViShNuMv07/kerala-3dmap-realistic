@@ -1,7 +1,8 @@
-// The 20-second guided flight (high view, Civil Lines, the cathedral, a drive down a street, back up)
-// and the video recorder that saves what is on screen, captions and labels included.
-import { THREE, $, ctx, P, clamp, sm, on } from './core.js';
-import { B, buildingAt, roofAt } from './buildings.js';
+// The guided flight (high over the town, down and along a street near the fort, out over the sea and round the fort with
+// its lighthouse, up for a last wide view) and the video recorder that saves what is on screen, captions and labels included.
+import { THREE, $, MAP, ctx, dec, nameOf, clamp, sm, on } from './core.js';
+import { buildingAt, roofAt } from './buildings.js';
+import { LIGHT } from './landmarks.js';
 import { getRoutes } from './traffic.js';
 import { setPx } from './engine.js';
 import { finishBuild } from './anim.js';
@@ -11,11 +12,9 @@ import { icon } from './icons.js';
 import { labelRects } from './labels.js';
 import { tagRects, cancelPick } from './listings.js';
 
-const TOUR_T = 20, HZ = 60, BASE_FOV = 42;
-const CPT = P(81.8266, 25.4512);          // All Saints Cathedral
-const CAPS_A = [[0, 'High above Kerala'], [2.5, 'Civil Lines downtown'], [7, 'All Saints Cathedral (Patthar Girja)'], [11, 'Down the street, Civil Lines'], [16.5, 'Rising for a last wide view']];
-const CAPS_B = [[0, 'High above Kerala'], [2.5, 'Civil Lines downtown'], [7.4, 'Down the street, Civil Lines'], [13.3, 'All Saints Cathedral (Patthar Girja)'], [17.6, 'Rising for a last wide view']];
-let CAPS = CAPS_A;
+const TOUR_T = 28, HZ = 60, BASE_FOV = 42, RAD = Math.PI / 180;
+const FORT = (() => { const r = dec(MAP.lm.fort), c = [0, 0]; for (let i = 0; i < r.length; i++) c[i & 1] += r[i] * 2 / r.length; return c; })();      // the middle of the fort
+let CAPS = [];
 let path = null, t0 = 0, from = null, capNow = '', capA = 0;
 
 function capAt(t) {
@@ -32,14 +31,14 @@ function freeRun(x, z, dx, dz, max) {
   }
   return max;
 }
-/** a straight stretch of a main road close to the cathedral, to drive down */
+/** a straight stretch of a main road close to the fort, to drive down; best one that leads toward the sea */
 function findStreet() {
-  let best = null, bs = -1e9;
+  let best = null, bs = -1e9; const tl = Math.hypot(...FORT) || 1, tx = FORT[0] / tl, tz = FORT[1] / tl;
   for (const R of getRoutes()) {
     const p = R.p, n = R.n;
     for (let i = 0; i < n - 1; i++) {
-      const x = p[i * 2], z = p[i * 2 + 1], dc = Math.hypot(x - CPT[0], z - CPT[1]);
-      if (dc > 750 || R.y[i] > 0.5) continue;
+      const x = p[i * 2], z = p[i * 2 + 1], dc = Math.hypot(x - FORT[0], z - FORT[1]);
+      if (dc > 700 || R.y[i] > 0.5) continue;
       for (const dir of [1, -1]) {
         // heading over the next 45 m, then how long the road stays on that line
         let j = i, len = 0, ok = true;
@@ -57,22 +56,14 @@ function findStreet() {
         if (straight < 110) continue;
         const F = Math.min(straight, freeRun(x, z, dx, dz, 420)), Bk = freeRun(x, z, -dx, -dz, 160);
         if (F < 110) continue;
-        const s = Math.min(F, 300) + Math.min(Bk, 120) * 0.6 - dc * 0.45 + (flat ? 0 : -40) + Math.min(R.hw[i], 9) * 6;
-        if (s > bs) { bs = s; best = { ox: x, oz: z, dx, dz, F, B: Bk }; }
+        const s = Math.min(F, 300) + Math.min(Bk, 120) * 0.6 - dc * 0.45 + (flat ? 0 : -40) + Math.min(R.hw[i], 9) * 6 + (dx * tx + dz * tz) * 40;
+        if (s <= bs) continue; bs = s;
+        const votes = new Map(); for (let q = Math.min(i, k); q <= Math.max(i, k); q++) votes.set(R.nm[q], (votes.get(R.nm[q]) || 0) + 1);
+        best = { ox: x, oz: z, dx, dz, F, B: Bk, name: nameOf([...votes].sort((a, b) => b[1] - a[1])[0][0]) };
       }
     }
   }
-  if (best) return best;
-  // fallback: look for any open line near the cathedral
-  for (let a = 0; a < 16; a++) {
-    const dx = Math.cos(a * Math.PI / 8), dz = Math.sin(a * Math.PI / 8);
-    for (let r = 0; r < 400; r += 40) {
-      const x = CPT[0] + dx * r, z = CPT[1] + dz * r; if (buildingAt(x, z) >= 0) continue;
-      const F = freeRun(x, z, dx, dz, 300), Bk = freeRun(x, z, -dx, -dz, 150);
-      if (F > bs) { bs = F; best = { ox: x, oz: z, dx, dz, F, B: Bk }; }
-    }
-  }
-  return best || { ox: CPT[0], oz: CPT[1], dx: 1, dz: 0, F: 60, B: 20 };
+  return best || { ox: 0, oz: 0, dx: tx, dz: tz, F: 60, B: 20, name: '' };
 }
 
 function box(a, n, w) {              // moving average over w samples, three numbers per sample
@@ -84,27 +75,16 @@ function box(a, n, w) {              // moving average over w samples, three num
   return o;
 }
 function buildTour() {
-  const S = findStreet(), { ox, oz, dx, dz } = S;
-  const k = clamp((S.B - 8) / 110, 0.15, 1);
-  const at = (d, y) => [ox + dx * d, y, oz + dz * d];
-  let church = null; for (const b of B) if (b.cathedral) { church = b; break; }
-  let K;
-  if (church && Math.hypot(church.cx - ox, church.cz - oz) < 420 && (church.cx - ox) * dx + (church.cz - oz) * dz < -30) {
-    // the street runs straight up to the cathedral: come down onto it, drive toward the tower, then climb round it
-    const Ls = clamp(S.F * 0.6, 60, 150), cx = church.cx, cz = church.cz, C = y => [cx, y, cz];
-    const sg = (-dz * cx + dx * cz) >= 0 ? -1 : 1, nx = -dz * sg, nz = dx * sg;          // the side that faces the city centre
-    const side = (d, lat, y) => [cx + dx * d + nx * lat, y, cz + dz * d + nz * lat];
-    K = [[0, [200, 760, 520], [0, 40, 0]], [2.5, [-150, 640, 220], [-700, 20, -150]],
-      [6.2, at(Ls + 250, 150), at(Ls, 8)], [8.2, at(Ls + 105, 40), at(Ls - 25, 6)], [9.6, at(Ls + 34, 9.5), at(Ls - 55, 5)],
-      [10.6, at(Ls, 3.6), at(Ls - 75, 5)], [13.4, at(8, 3.6), C(15)],
-      [15.3, side(52, 58, 44), C(22)], [17.3, side(-135, 80, 150), C(10)], [18.6, side(-265, 60, 300), C(10)], [20, side(-430, 40, 500), side(250, 0, 0)]];
-    CAPS = CAPS_B;
-  } else {
-    const Ls = clamp(S.F * 0.6, 40, 100), sg = (dz * ox - dx * oz) >= 0 ? 1 : -1, bp = at(Ls + 70, 20), mid = [bp[0] - dz * sg * 450, 20, bp[2] + dx * sg * 450];
-    K = [[0, [200, 760, 520], [0, 40, 0]], [2.5, [-150, 640, 220], [-700, 20, -150]], [7, at(-300, 280), [ox, 12, oz]], [9, at(-110 * k, 70), at(40, 8)], [10.5, at(-35 * k, 14), at(60, 5)],
-      [12, at(5, 3.6), at(75, 4.5)], [15, at(Ls, 3.6), at(Ls + 75, 5)], [17.5, at(Ls + 70, 160), mid], [20, at(Ls + 240, 560), [0, 30, 0]]];
-    CAPS = CAPS_A;
-  }
+  const S = findStreet(), { ox, oz, dx, dz } = S, Ls = clamp(S.F - 28, 60, 205), [fx, fz] = FORT;
+  const at = (d, y) => [ox + dx * d, y, oz + dz * d], lamp = LIGHT ? [LIGHT[0], LIGHT[1] - 8, LIGHT[2]] : [fx, 12, fz];
+  /** a point on a circle round the fort: bearing in degrees (180 = due west, over the sea), distance, height */
+  const round = (a, r, y) => [fx + Math.cos(a * RAD) * r, y, fz + Math.sin(a * RAD) * r];
+  const K = [[0, [760, 700, 1000], [0, 20, 0]], [3.4, [330, 560, 700], [-260, 10, 20]],
+    [7.8, at(-270, 140), at(20, 8)], [9.8, at(-100, 38), at(40, 6)], [11.0, at(-22, 9), at(62, 5)], [11.9, at(12, 3.7), at(88, 5)],
+    [15.4, at(Ls * 0.84, 3.7), at(Ls * 0.84 + 80, 6)], [16.8, at(Ls + 50, 34), at(Ls + 160, 8)], [18.2, round(228, 400, 66), lamp],
+    [20.0, round(212, 315, 62), lamp], [22.0, round(178, 262, 60), lamp], [23.8, round(144, 330, 96), [fx + 30, 8, fz]],
+    [25.6, round(126, 600, 230), [fx + 170, 10, fz - 40]], [28, round(118, 1020, 480), [-150, 0, -60]]];
+  CAPS = [[0, 'High above Thalassery'], [3.6, 'Over the old town'], [10.4, S.name ? 'Down ' + S.name : 'Down the street'], [17.0, 'Thalassery Fort and its lighthouse'], [24.6, 'Rising for a last wide view']];
   const n = TOUR_T * HZ + 1; let pos = new Float32Array(n * 3), look = new Float32Array(n * 3);
   for (let i = 0, s = 0; i < n; i++) {
     const t = i / HZ; while (s < K.length - 2 && K[s + 1][0] <= t) s++;
@@ -186,8 +166,8 @@ function startRec() {
 function stopRec() { if (rec && rec.state !== 'inactive') rec.stop(); }
 function save() {
   if (!saveUrl) return;
-  const a = document.createElement('a'); a.href = saveUrl; a.download = 'kerala-tour.' + saveExt; document.body.appendChild(a); a.click(); a.remove();
-  recLabel('idle'); toast('Saved kerala-tour.' + saveExt + ' to your downloads.', 5000);
+  const a = document.createElement('a'); a.href = saveUrl; a.download = 'thalassery-tour.' + saveExt; document.body.appendChild(a); a.click(); a.remove();
+  recLabel('idle'); toast('Saved thalassery-tour.' + saveExt + ' to your downloads.', 5000);
 }
 function pill(x, y, w, h, r) { rx.beginPath(); rx.moveTo(x + r, y); rx.arcTo(x + w, y, x + w, y + h, r); rx.arcTo(x + w, y + h, x, y + h, r); rx.arcTo(x, y + h, x, y, r); rx.arcTo(x, y, x + w, y, r); rx.closePath(); }
 /** copy the finished frame to the recording canvas and draw the captions, labels and price tags over it */
@@ -223,5 +203,5 @@ export function initTour() {
   addEventListener('keydown', e => { if (e.key === 'Escape' && ctx.touring) endTour(false); });
   ctx.renderer.domElement.addEventListener('pointerdown', () => { if (ctx.touring) endTour(false); });
   ctx.renderer.domElement.addEventListener('wheel', () => { if (ctx.touring) endTour(false); }, { passive: true });
-  if (reduceMotion) $('tour').title = 'A 20 second flight over the city';
+  if (reduceMotion) $('tour').title = 'A ' + TOUR_T + ' second flight over the town';
 }

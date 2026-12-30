@@ -47,10 +47,10 @@ try {
   ok('Esc closes the card', await page.evaluate('document.getElementById("detail").hidden'));
   const pt = await page.evaluate('(()=>{const a=__app,b=a.B[a.STATE.listings.find(l=>l.id===4).bi],c=a.ctx;c.cam.updateMatrixWorld();const v=new a.THREE.Vector3(b.cx,b.h*0.5,b.cz).project(c.cam);return [(v.x*0.5+0.5)*innerWidth,(-v.y*0.5+0.5)*innerHeight];})()');
   await page.mouse.click(pt[0], pt[1]); await sleep(600);
-  ok('clicking a listed building opens its card', await page.evaluate('!document.getElementById("detail").hidden && document.querySelector(".daddr").textContent') === 'Sample 4, Civil Lines', JSON.stringify(pt.map(Math.round)));
+  ok('clicking a listed building opens its card', await page.evaluate('!document.getElementById("detail").hidden && document.querySelector(".daddr").textContent') === 'Sample 4, New Bus Stand Road', JSON.stringify(pt.map(Math.round)));
   await sleep(2500);
   // ---- nearby jump, directions link
-  ok('directions link', (await page.evaluate('document.getElementById("cdir").href')).startsWith('https://www.google.com/maps/dir/?api=1&destination=25.4'));
+  ok('directions link', (await page.evaluate('document.getElementById("cdir").href')).startsWith('https://www.google.com/maps/dir/?api=1&destination=11.7'));
   await page.click('.near button'); await sleep(2300);
   ok('nearby place flies the camera', await page.evaluate('!__app.ctx.flying'));
   // ---- keyboard flying
@@ -88,7 +88,7 @@ try {
   // ---- deep link
   page = await open(SRC + '#listing-3');
   await sleep(3200);
-  ok('shared link opens its property without the intro', await page.evaluate('!__app.ctx.introOn && !document.getElementById("detail").hidden && document.querySelector(".daddr").textContent') === 'Sample 3, Civil Lines');
+  ok('shared link opens its property without the intro', await page.evaluate('!__app.ctx.introOn && !document.getElementById("detail").hidden && document.querySelector(".daddr").textContent') === 'Sample 3, Lotus Road');
   await page.close();
   // ---- recording (owner only)
   page = await open(SRC + '#admin');
@@ -100,7 +100,7 @@ try {
   await page.click('#rec'); await sleep(1200);
   ok('recording stops, save offered', await page.evaluate('document.getElementById("rec").textContent') === 'Save video');
   await page.click('#rec'); let vid = null;
-  for (let i = 0; i < 40 && !vid; i++) { await sleep(250); vid = fs.readdirSync(DL).find(f => /^kerala-tour\.(webm|mp4)$/.test(f)); }
+  for (let i = 0; i < 40 && !vid; i++) { await sleep(250); vid = fs.readdirSync(DL).find(f => /^thalassery-tour\.(webm|mp4)$/.test(f)); }
   ok('video file saved', !!vid && fs.statSync(path.join(DL, vid)).size > 50000, vid ? vid + ' ' + (fs.statSync(path.join(DL, vid)).size / 1024).toFixed(0) + ' KB' : 'none');
   await page.close();
   // ---- quality tiers

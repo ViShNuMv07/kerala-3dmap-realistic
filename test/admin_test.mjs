@@ -38,7 +38,7 @@ try {
   await sleep(600); await page.screenshot({ path: 'out/i_admin.jpg', type: 'jpeg', quality: 85 });
   // add a listing
   await page.click('#tabs [data-t=manage]'); await sleep(200);
-  await page.type('#fa', '14 Sardar Patel Marg, Civil Lines'); await page.type('#fp', '1.35 Cr'); await page.type('#fb', '3'); await page.type('#fba', '2'); await page.type('#far', '1850'); await page.select('#fty', 'House'); await page.type('#ft', 'Park facing, <b>freshly</b> painted');
+  await page.type('#fa', '14 Holloway Road, Palissery'); await page.type('#fp', '1.35 Cr'); await page.type('#fb', '3'); await page.type('#fba', '2'); await page.type('#far', '1850'); await page.select('#fty', 'House'); await page.type('#ft', 'Park facing, <b>freshly</b> painted');
   await page.screenshot({ path: 'out/i_manage.jpg', type: 'jpeg', quality: 85 });
   await page.click('#fplace'); await sleep(300);
   ok('pick mode toast', (await page.evaluate('document.getElementById("toast").textContent')).startsWith('Click the building'));
@@ -49,12 +49,12 @@ try {
   await page.screenshot({ path: 'out/i_placed.jpg', type: 'jpeg', quality: 85 });
   // edit it
   await page.click('#dedit'); await sleep(200);
-  ok('edit form filled', await page.evaluate('document.getElementById("fa").value + "|" + document.getElementById("fp").value + "|" + document.getElementById("fplace").textContent') === '14 Sardar Patel Marg, Civil Lines|1.35 Cr|Save changes');
+  ok('edit form filled', await page.evaluate('document.getElementById("fa").value + "|" + document.getElementById("fp").value + "|" + document.getElementById("fplace").textContent') === '14 Holloway Road, Palissery|1.35 Cr|Save changes');
   await page.evaluate('document.getElementById("fp").value=""'); await page.type('#fp', '1.4 Cr'); await page.click('#fplace'); await sleep(300);
   ok('edit saved', await page.evaluate('__app.STATE.listings.find(l => l.id === 6).price') === 14000000);
   // bulk import
   await page.click('#tabs [data-t=manage]'); await sleep(100);
-  await page.evaluate('document.getElementById("fbulk").value = "9 Elgin Road | 95 L | 2 | Near the market | 25.4521,81.8338\\nNo place given | 40 L | 1 | note"');
+  await page.evaluate('document.getElementById("fbulk").value = "9 Pier Road | 95 L | 2 | Near the market | 11.7484,75.4928\\nNo place given | 40 L | 1 | note"');
   await page.click('#fimp'); await sleep(300);
   ok('bulk import', await page.evaluate('__app.STATE.listings.length') === 8, await page.evaluate('document.getElementById("toast").textContent'));
   ok('imported one is on a building', await page.evaluate('__app.STATE.listings[6].bi != null && __app.STATE.listings[7].bi == null'));
@@ -97,7 +97,7 @@ try {
   await page.evaluate('location.hash = ""'); await sleep(300);
   await page.evaluate('__app.openCard(6, false)'); await sleep(300);
   const wa = await page.evaluate('document.getElementById("cwa").href');
-  ok('WhatsApp link', wa.startsWith('https://wa.me/919999999999?text=Hi%2C%20I%20am%20interested%20in%20this%20property%3A%2014%20Sardar%20Patel%20Marg'), wa.slice(0, 140));
+  ok('WhatsApp link', wa.startsWith('https://wa.me/919999999999?text=Hi%2C%20I%20am%20interested%20in%20this%20property%3A%2014%20Holloway%20Road'), wa.slice(0, 140));
   ok('unplaced listing hidden from customers', await page.evaluate('document.querySelectorAll("#llist .lr").length') === 7);
   // clear all (two presses)
   await page.evaluate('location.hash = "#admin"'); await sleep(300); await page.click('#tabs [data-t=manage]'); await sleep(100);
