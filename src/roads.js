@@ -161,7 +161,12 @@ export function buildRoads() {
       d -= L;
     }
   });
-  for (const r of RAILS) addRibbon(rail, r.pts, 1.9, 0.13, 9, null);
+  for (const r of RAILS) {
+    addRibbon(rail, r.pts, 1.9, 0.13, 9, null);
+    if (!(r.f & 1)) continue;                // railway bridge: plate girders along both sides, piers in the water
+    const n = r.pts.length / 2; let since = 6;
+    for (const s of [1, -1]) { const a = offsetLine(r.pts, s * 2.45), b = offsetLine(r.pts, s * 2.75); for (let k = 0; k < n - 1; k++) { const j = k + 1, p = (q, i, y) => [q[i * 2], y, q[i * 2 + 1]]; quad(p(b, k, -0.6), p(b, j, -0.6), p(b, j, 1.35), p(b, k, 1.35), CON2); quad(p(a, j, 0), p(a, k, 0), p(a, k, 1.35), p(a, j, 1.35), CON2); quad(p(b, k, 1.35), p(b, j, 1.35), p(a, j, 1.35), p(a, k, 1.35), CON); } }
+  }
 
   finish(paths, 'uRMinor', 3, -6); finish(minor, 'uRMinor', 4, -5); finish(main, 'uRMain', 5, -4); finish(rail, 'uRMinor', 6, -3); finish(walk, 'uRMain', 7, -2);
 

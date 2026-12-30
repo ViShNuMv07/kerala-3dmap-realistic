@@ -1,5 +1,5 @@
-// The opening: the Earth from space, a turn toward India, a dive through haze to the city, and the
-// city building itself as the camera settles into the home view.
+// The opening: the Earth from space, a turn toward Kerala, a dive through haze to Thalassery, and the
+// town building itself as the camera settles into the home view.
 import { THREE, $, STATE, U, ctx, clamp, LON0, LAT0 } from './core.js';
 import { GLSL_NOISE } from './atmo.js';
 import { HOME } from './engine.js';
@@ -72,7 +72,7 @@ void main(){
     fragmentShader: 'varying float vA;void main(){float r=clamp(1.0-length(gl_PointCoord-0.5)*2.0,0.0,1.0);gl_FragColor=vec4(vec3(0.86,0.92,1.0)*r*vA,1.0);}',
   }));
   stars.frustumCulled = false; scene.add(stars);
-  // the pin on the city
+  // the pin on the town: the origin of the street map's own coordinates
   const here = ll2v(LON0, LAT0), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), here);
   const pinMat = () => new THREE.MeshBasicMaterial({ color: 0xffc24d, transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
   const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0045, 24), pinMat()), ring = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 48), pinMat());
@@ -88,7 +88,7 @@ export function startIntro() {
   closePops(); endTour(false); cancelFly(); cancelPick(true); closeCard();
   if (!E) E = makeEarth();
   E.cam.aspect = innerWidth / innerHeight; E.cam.updateProjectionMatrix(); E.stars.material.uniforms.uDpr.value = ctx.renderer.getPixelRatio();
-  $('itl').textContent = (STATE.intro && STATE.intro.title) || ('Welcome to ' + (STATE.brand || 'Kerala'));
+  $('itl').textContent = (STATE.intro && STATE.intro.title) || ('Welcome to ' + (STATE.brand || 'Thalassery'));
   ctx.introOn = true; built = false; t0 = performance.now(); document.body.classList.add('intro');
   ctx.ctl.enabled = false; ctx.ctl.autoRotate = false;
   holdBuild(); syncOffset(); setTitle(0); setWash(0);
@@ -110,7 +110,8 @@ export function introStep() {
   if (t >= INTRO_END) { endIntro(false); return false; }
   setTitle(t < 0.5 ? 0 : t < 1.5 ? t - 0.5 : t < 3.4 ? 1 : Math.max(0, 1 - (t - 3.4)));
   if (t < DIVE) {
-    const e = se(t / 5.9), z = se((t - 2.4) / 3.6), c = E.cam;
+    // the turn ends before the zoom does, so the pin stays in the picture on narrow phone screens too
+    const e = se(t / 5.2), z = se((t - 2.4) / 3.6), c = E.cam;
     const d0 = Math.max(3.5, 1.18 / (Math.tan(20 * RAD) * Math.min(1, c.aspect))), dist = Math.exp(Math.log(d0) + (Math.log(1.03) - Math.log(d0)) * z);
     ll2v(-50 + (LON0 + 50) * e, 10 + (LAT0 - 10) * e, c.position).multiplyScalar(dist); c.up.set(0, 1, 0); c.lookAt(0, 0, 0);
     const pulse = (t * 0.9) % 1, k = clamp((dist - 1) * 2.4, 0.03, 2.2);

@@ -5,18 +5,19 @@
     python3 tools/build_map.py IN_DIR OUT      other input folder / output file
 
 Inputs (gzip-compressed JSON):
-  buildings.json.gz       the building list of the first version of the site. Its ORDER MATTERS: a saved listing
-                          points at a building by its position in this list, so these stay first and unchanged.
+  buildings.json.gz       the building list of the first Thalassery build. Its ORDER MATTERS: a saved listing points at
+                          a building by its position in this list, so these stay first and unchanged when the data is
+                          refreshed. For a different town delete it: the next run starts a new list.
   osm_buildings.json.gz   every building outline in the mapped area   (queries/osm_buildings.overpassql)
   osm_places.json.gz      named places, railways, land use, water     (queries/osm_places.overpassql)
-  osm_roads.json.gz       roads, parks, trees                         (queries/osm_roads.overpassql)
-  osm_rivers.json.gz      the Ganga and Yamuna around the city        (queries/osm_rivers.overpassql)
+  osm_roads.json.gz       roads, parks, wetlands, beaches             (queries/osm_roads.overpassql)
+  osm_water.json.gz       the coastline and the rivers around town    (queries/osm_water.overpassql)
 The four osm_* files are answers of the Overpass API (https://overpass-api.de/api/interpreter) to the queries in
 tools/queries/. To refresh the map data, post a query, gzip the answer over the file here and run this script.
 Data (c) OpenStreetMap contributors, ODbL.
 
 Coordinates are stored as delta-encoded decimetre integers in a local metric frame (x east, z south) centred on
-LON0/LAT0, exactly like the first site's P() projection.
+LON0/LAT0, the middle of Thalassery town.
 """
 import json, math, collections, sys, re, os, gzip
 
@@ -26,11 +27,11 @@ OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, '..', 'src', 'dat
 def load(name):
     with gzip.open(os.path.join(IN, name + '.json.gz'), 'rt', encoding='utf-8') as f: return json.load(f)
 
-LAT0 = 25.4495; LON0 = 81.840
+LAT0 = 11.7491; LON0 = 75.4932
 KX = 111320 * math.cos(math.radians(LAT0)); KY = 110574
 def P(lon, lat): return ((lon - LON0) * KX, -(lat - LAT0) * KY)
 
-BBOX = (81.8124, 25.4268, 81.8610, 25.4704)      # lon0, lat0, lon1, lat1 (the wide extent)
+BBOX = (75.4661, 11.7256, 75.5184, 11.7794)      # lon0, lat0, lon1, lat1 (the wide extent)
 X0, Z1 = P(BBOX[0], BBOX[1]); X1, Z0 = P(BBOX[2], BBOX[3])
 RECT = (X0 - 60, Z0 - 60, X1 + 60, Z1 + 60)        # clip rectangle for roads / areas
 print('extent m', round(X0), round(Z0), round(X1), round(Z1))
@@ -44,24 +45,54 @@ def nm(s):
         name_ix[s] = len(names); names.append(s)
     return name_ix[s]
 
-SMALL = {'of', 'and', 'the', 'by', 'in', 'at', 'for', 'de', 'la'}
+SMALL = {'of', 'and', 'the', 'by', 'in', 'at', 'for', 'to'}
+UPPER = {'KSRTC', 'KSEB', 'KVR', 'BSNL', 'SYS', 'SBI', 'HDFC', 'LIC', 'UCO', 'NCC', 'CSI', 'BEMP', 'MES', 'KMB', 'EM', 'LP', 'UP', 'HSS'}
 def nice(s):
-    """Tidy up names typed in ALL CAPS or all lower case."""
-    if not s: return s
-    s = re.sub(r'\s+', ' ', s).strip()
-    letters = [c for c in s if c.isalpha()]
-    if not letters or not all(ord(c) < 128 for c in letters): return s
-    if s.isupper() or s.islower():
-        out = []
-        for i, w in enumerate(s.lower().split(' ')):
-            if i and w in SMALL: out.append(w)
-            elif len(w) <= 3 and s.isupper() and w.upper() in ('PVR', 'SBI', 'HDFC', 'ICICI', 'ECC', 'CAV', 'HP', 'AU', 'KP', 'MG', 'PD', 'SRN', 'MLN', 'IDFC', 'JK'): out.append(w.upper())
-            else: out.append(w[:1].upper() + w[1:])
-        s = ' '.join(out)
-    return s
+    """Tidy up names typed in ALL CAPS, all lower case or half of each."""
+    s = re.sub(r'\s+', ' ', s or '').strip()
+    if not s or not all(ord(c) < 128 for c in s): return s
+    shout = s.isupper(); out = []
+    for i, w in enumerate(s.split(' ')):
+        if shout: w = w if w in UPPER else w.lower()
+        if not (i and w.lower() in SMALL): w = w[:1].upper() + w[1:]
+        out.append(w if w.upper() not in UPPER else w.upper())
+    return ' '.join(out)
+# misspelt, doubled or awkward names in the map data (in lower case) and how they should read on the site
+FIX = {k.lower(): v for k, v in {
+    'Tellicherry Fort': 'Thalassery Fort', "Sub Collector's Bunglaw": "Sub Collector's Bungalow", 'Muncipal park': 'Municipal Park',
+    'The Apostocee Carntel Sacred Heart Church': 'Sacred Heart Church', 'Shemy Hopsital': 'Shemy Hospital', 'Holow Way Road': 'Holloway Road',
+    'Kerala State Road Transport Bus Depot Thalasserry': 'KSRTC Bus Depot', 'Ksrtc Depot, Thalassery': 'KSRTC Bus Depot',
+    'Kerala State Road Transport Coporation Canteen': 'KSRTC Canteen', 'Kerala State Road Transport Corporation Depot Office Thalassery': 'KSRTC Depot Office',
+    'Thayilangadi Juma Majid': 'Thayalangadi Juma Masjid', 'OldNH66': 'Old NH66', 'Old NH': 'Old NH66', 'NH 66': 'NH66',
+    'Urban Primary Health Centrre, Kolassery': 'Urban Primary Health Centre, Kolassery', 'Primary Health Centrre, Kolassery': 'Primary Health Centre, Kolassery',
+    'Bright English School 2nd Buliding': 'Bright English School', 'Vidyaniketan Kinder Garden': 'Vidyaniketan Kindergarten', 'Kendhriya Vidyalaya Thalassery': 'Kendriya Vidyalaya Thalassery',
+    'Govt. girl high school': 'Government Girls High School', 'Govt. Brennen High School': 'Government Brennen High School', 'Government Brennen HSS': 'Government Brennen Higher Secondary School',
+    'Government Lower Primary School Chettamcoon': 'Government Lower Primary School Chettamkunnu', 'Dr. Hermman Gundert Foundation School': 'Dr. Hermann Gundert Foundation School',
+    'Thalssery Town Hall': 'Thalassery Town Hall', 'Podujana Sevasamajam Reading Room & Libraray': 'Podujana Sevasamajam Reading Room & Library', 'Distric Court': 'District Court',
+    'Thottathi Restaurent': 'Thottathi Restaurant', 'Keral Dinesh Bdidi': 'Kerala Dinesh Beedi', 'Indian': 'Indian Oil', 'Indira Gandhi Hospital Manjodi': 'Indira Gandhi Hospital, Manjodi',
+    'Thalassery meat market (Mutton, Beef and chicken stalls)': 'Thalassery Meat Market', 'Mini Industrial Estate. Thalassery Municipality': 'Mini Industrial Estate',
+    'Thiruvangad Temple': 'Thiruvangad Sree Ramaswami Temple', 'Thiruvangadu Temple': 'Thiruvangad Sree Ramaswami Temple', 'Thiruvangaad Sree Rama Swami Kshethra Kulam': 'Thiruvangad Temple Pond',
+    'Jaghannatha Temple': 'Sree Jagannath Temple', 'Sree Jagannatha Temple': 'Sree Jagannath Temple', 'Jagannadha Kshethra Chira': 'Jagannath Temple Pond', 'Edathil Ambala Kulam': 'Edathilambalam Pond',
+    'Sree naarayana Madam': 'Sree Narayana Madam', 'SreeNarayana Madam': 'Sree Narayana Madam', 'Manjulamburam 1': 'Manjulamburam', 'Masjid ul Salaam': 'Masjid-ul-Salaam',
+    'Sea-view Park': 'Sea View Park', 'Thalai Fishing Harbor': 'Thalai Fishing Harbour', "Saint John's English Church": "St John's English Church",
+    'Kolasserry': 'Kolassery', 'Chettamkunnu Jn': 'Chettamkunnu', 'Dharmadom': 'Dharmadam',
+    'Pier Road, Thalasseri': 'Pier Road', 'Kuyali Road': 'Kuyyali Road', 'Kayath Road': 'Kayyath Road', 'Chettamconn Road': 'Chettamkunnu Road', "Overbury's Foly Road": "Overbury's Folly Road",
+    'Chettamconn - Kuyyali Road': 'Chettamkunnu - Kuyyali Road', 'Chettamconn -Kuyyali Road': 'Chettamkunnu - Kuyyali Road', 'Court - Chettamcoon Road': 'Court - Chettamkunnu Road',
+    'Chettamcoon Junction Road': 'Chettamkunnu Junction Road', 'Chettamcoon - Kayyath Road': 'Chettamkunnu - Kayyath Road', 'Chettamcoon Temple Road': 'Chettamkunnu Temple Road',
+    'Thalassery Kolassery Road': 'Kolassery - Thalassery Road', 'Police Headquaters Road': 'Police Headquarters Road', 'NCC-New bus stand road': 'New Bus Stand Road',
+    'Thalassery Railway Station Road': 'Railway Station Road', 'Thalasseri - Irikkur Road': 'Thalassery - Irikkur Road', 'Meethalapeedika Kadavath Road to Boat Jetty': 'Boat Jetty Road',
+    'Makkuttam-Paraal Road': 'Makkuttam - Paral Road', 'Paraal Road': 'Paral Road', 'Dharmadam-Meloor-mamakunnu Road': 'Dharmadam - Meloor - Mamakunnu Road',
+    'Dharmadam-ozhayilbagam-andalurkavu Road': 'Dharmadam - Andalurkavu Road', 'Illikunnu-Edathilambalam-Kolassery Road': 'Illikunnu - Kolassery Road', 'Thalassery-Kuttiyadi Road': 'Thalassery - Kuttiyadi Road',
+    'M.G Road': 'M.G. Road', 'Kendhriya Vidyalaya': 'Kendriya Vidyalaya Thalassery', 'Government Brennen HIgher Secondary School': 'Government Brennen Higher Secondary School', 'Food Coorporation': 'Food Corporation',
+    'Amrutha Shoping Complex': 'Amrutha Shopping Complex', 'Sithara Ars & Sports Club': 'Sithara Arts & Sports Club', 'City Center Thalassery': 'City Centre Thalassery', 'St.Peters Upper Primary School': "St Peter's Upper Primary School",
+    "Saint John's English Church Yard": "St John's English Churchyard", "Saint John's English Church Cemetery": "St John's English Churchyard", 'St. Joseph Cathedral': 'St Joseph Cathedral',
+}.items()}
+# words that say what something is but not which one, and scraps nobody could recognise: no label for these
+GENERIC = set('temple mosque church clinic hospital school bank kavu masjid building house shop hotel park pond institution govt mart tea rice toddy passage lotus lavanya rk thed fdg r2 s2 hi poeter'.split()) | {
+    'lp school', 'govt. up school', 'juma masjid', 'jumma masjid', 'restaurent', 'restaaurent', 'restaurant', 'connecting road', 'cement and sand', 'high rise buildings', 'lawyer office', 'advocate office', 'veg market', 'link road'}
 def tagname(t):
-    # the site is presented as Kerala, so the city's own name (old and new) is swapped in the place labels as well
-    return re.sub(r'(?i)prayagraj|allahabad', 'Kerala', nice(t.get('name:en') or t.get('name') or ''))
+    s = nice(t.get('name:en') or t.get('name')); s = FIX.get(s.lower(), s)
+    return '' if s.lower() in GENERIC else s
 
 def enc(pts):
     out = []; px = pz = 0
@@ -188,6 +219,20 @@ def levels(t):
     try: return max(0, min(40, int(round(float(str(t.get('building:levels', '0')).split(';')[0])))))
     except Exception: return 0
 
+fresh = load('osm_buildings')['elements']
+ORDER = os.path.join(IN, 'buildings.json.gz')
+if not os.path.exists(ORDER):
+    lst = []
+    for e in fresh:
+        t = e.get('tags', {}); g = e.get('geometry') or []
+        if e['type'] != 'way' or len(g) < 4 or t.get('location') == 'underground' or str(t.get('layer', '0')).startswith('-'): continue
+        r = clean_ring([P(p['lon'], p['lat']) for p in g])
+        if len(r) < 3 or not 3 <= area(r) <= 60000: continue
+        c = cen(r)
+        if RECT[0] < c[0] < RECT[2] and RECT[1] < c[1] < RECT[3]: lst.append((math.hypot(*c), [0, 0, [v for x, z in r for v in (round(LON0 + x / KX, 7), round(LAT0 - z / KY, 7))]]))
+    lst.sort(key=lambda b: b[0])           # from the town centre outwards
+    with open(ORDER, 'wb') as raw, gzip.GzipFile(filename='', mode='wb', fileobj=raw, mtime=0) as f: f.write(json.dumps([b for d, b in lst], separators=(',', ':')).encode())
+    print('new building list written:', len(lst))
 orig = load('buildings')
 B = []   # dict(pts, holes, lv, ty, nm)
 for h, real, flat in orig:
@@ -195,7 +240,6 @@ for h, real, flat in orig:
     B.append(dict(pts=pts, holes=[], lv=(int(round(h / 3)) if real else 0), ty=0, nm=-1, c=cen(pts), a=area(pts)))
 CORE = len(B)
 
-fresh = load('osm_buildings')['elements']
 grid = collections.defaultdict(list)
 for i, b in enumerate(B): grid[(int(b['c'][0] // 12), int(b['c'][1] // 12))].append(i)
 def near_building(c, a, maxd):
@@ -264,13 +308,16 @@ CATS = ['hospital', 'school', 'shopping', 'transit', 'worship', 'hotel', 'cinema
 REL = {'hindu': 1, 'muslim': 2, 'christian': 3, 'sikh': 4, 'jain': 5, 'buddhist': 6}
 def poi_cat(t):
     am = t.get('amenity'); sh = t.get('shop'); to = t.get('tourism')
-    if t.get('railway') == 'station': return (3, 1, 100)
+    if t.get('railway') == 'station': return (3, 1, 100 if 'gate' not in t.get('name', '').lower() else 70)      # (Temple Gate is a small halt)
+    if t.get('railway') == 'halt': return (3, 1, 70)
+    if t.get('historic') in ('castle', 'fort'): return (11, 0, 96)
+    if t.get('man_made') == 'lighthouse': return (11, 0, 76)
     if am == 'bus_station': return (3, 2, 70)
     if am == 'hospital': return (0, 0, 55)
     if am in ('college', 'university'): return (1, 1, 60)
     if am == 'school': return (1, 0, 45)
-    if sh in ('mall', 'department_store'): return (2, 1, 80)
-    if sh == 'supermarket' or am == 'marketplace': return (2, 0, 50)
+    if sh == 'mall': return (2, 1, 80)
+    if sh in ('supermarket', 'department_store') or am == 'marketplace': return (2, 0, 50)
     if am == 'place_of_worship': return (4, REL.get(t.get('religion'), 0), 50)
     if to == 'hotel': return (5, 0, 42)
     if am == 'cinema': return (6, 0, 58)
@@ -278,14 +325,17 @@ def poi_cat(t):
     if am in ('restaurant', 'cafe', 'food_court', 'fast_food'): return (8, 1 if am == 'cafe' else 0, 14)
     if am in ('police', 'post_office', 'courthouse', 'library', 'townhall', 'planetarium'): return (9, 0, 32 if am != 'planetarium' else 60)
     if am == 'fuel': return (10, 0, 18)
-    if to in ('attraction', 'museum'): return (11, 0, 72)
+    if to in ('attraction', 'museum', 'viewpoint'): return (11, 0, 72)
+    if t.get('historic'): return (11, 0, 36)
     return None
+KNOWN = re.compile(r'jagannath|thiruvangad|odathil|rosary|cathedral|stadium masjid', re.I)      # the town's best-known places of worship
 pois = []; pseen = []
-for e in q1:
+for e in sorted(q1, key=lambda e: e['type'] == 'node'):       # outlines first: they carry the better position
     t = e.get('tags', {}); pc = poi_cat(t)
     if not pc: continue
     name = tagname(t)
     if not name or len(name) < 3: continue
+    if pc[0] == 3 and pc[1] == 1 and 'station' not in name.lower(): name += ' Railway Station' if pc[2] == 100 else ' Station'
     if e['type'] == 'node': x, z = P(e['lon'], e['lat'])
     else:
         g = geom(e)
@@ -295,11 +345,12 @@ for e in q1:
     cat, sub, rank = pc
     if cat == 1 and re.search(r'ground|field|court|point', name, re.I): continue
     if cat == 9 and not all(ord(ch) < 128 for ch in name): continue
-    if 'cathedral' in name.lower(): rank = 92
+    if cat == 4 and KNOWN.search(name): rank = 78
     if e['type'] != 'node': rank += 6
     key = re.sub(r'[^a-z0-9]', '', name.lower())
-    if any(k == key and math.hypot(px - x, pz - z) < 250 for k, px, pz in pseen): continue
-    pseen.append((key, x, z))
+    # the same place is often mapped twice, as a point and as an outline, under slightly different names
+    if any((k == key and math.hypot(px - x, pz - z) < 250) or (c == cat and k[:7] == key[:7] and math.hypot(px - x, pz - z) < 60) for k, px, pz, c in pseen): continue
+    pseen.append((key, x, z, cat))
     pois.append([cat, nm(name), round(x), round(z), rank, sub])
     # teach the building what it is
     j = building_at(x, z)
@@ -308,6 +359,10 @@ for e in q1:
         tymap = {0: 5, 1: 4, 2: 1, 4: 7, 5: 3, 6: 1, 7: 1, 8: 1, 9: 6, 10: 1}
         if b['ty'] == 0 and cat in tymap: b['ty'] = tymap[cat]
         if b['nm'] < 0 and cat in (0, 1, 2, 4, 5, 6, 9, 11): b['nm'] = nm(name)
+# the best-known temple is mapped as its grounds; the building that carries the same name is a two-storey hall beside them
+TEMPLE = 'Thiruvangad Sree Ramaswami Temple'
+for b in B:
+    if b['nm'] >= 0 and names[b['nm']] == TEMPLE: b['ty'], b['nm'], b['lv'] = 0, -1, 2
 print('pois', len(pois), collections.Counter(CATS[p[0]] for p in pois).most_common())
 print('building types', sorted(collections.Counter(b['ty'] for b in B).items()), 'named', sum(1 for b in B if b['nm'] >= 0), 'with levels', sum(1 for b in B if b['lv']))
 
@@ -403,13 +458,33 @@ for e in q1:
             r = clean_ring(g)
             if len(r) >= 3: plats.append(dict(closed=1, pts=r))
         elif len(g) >= 2: plats.append(dict(closed=0, pts=g))
-print('rails', len(rails), 'sidings', sum(1 for r in rails if r['f'] & 2), 'platforms', len(plats), 'closed', sum(p['closed'] for p in plats))
+def rail_gap(x, z):
+    best = 1e9
+    for r in rails:
+        for (ax, az), (bx, bz) in zip(r['pts'], r['pts'][1:]):
+            dx = bx - ax; dz = bz - az; t = max(0, min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz or 1)))
+            best = min(best, math.hypot(x - ax - dx * t, z - az - dz * t))
+    return best
+def buffer_line(pts, hw):
+    """a ribbon of half-width hw around a line, as a closed ring"""
+    left = []; right = []
+    for i, (x, z) in enumerate(pts):
+        a = pts[max(0, i - 1)]; b = pts[min(len(pts) - 1, i + 1)]; l = math.hypot(b[0] - a[0], b[1] - a[1]) or 1
+        nx = (b[1] - a[1]) / l * hw; nz = -(b[0] - a[0]) / l * hw; left.append((x + nx, z + nz)); right.append((x - nx, z - nz))
+    return left + right[::-1]
+for p in plats:
+    if p['closed']: continue
+    gap = min(rail_gap(x, z) for x, z in p['pts'])
+    p['pts'] = buffer_line(p['pts'], max(1.2, min(4.0, gap - 1.8))); p['closed'] = 1
+print('rails', len(rails), 'sidings', sum(1 for r in rails if r['f'] & 2), 'platforms', len(plats))
 
 # ================================================================ areas
-AK = ['park', 'garden', 'grass', 'ground', 'pitch', 'court', 'stadium', 'wood', 'scrub', 'cemetery', 'water', 'railway', 'military', 'construction', 'nursery', 'religious', 'commercial', 'residential']
+AK = ['park', 'garden', 'grass', 'ground', 'pitch', 'court', 'stadium', 'wood', 'scrub', 'cemetery', 'water', 'railway', 'military', 'construction', 'nursery', 'religious', 'commercial', 'residential', 'wetland', 'beach', 'farm']
 def akind(t):
     le = t.get('leisure'); lu = t.get('landuse'); na = t.get('natural')
     if na == 'water': return 'water'
+    if na == 'wetland': return 'wetland'
+    if na in ('beach', 'sand'): return 'beach'
     if le == 'park' or le == 'nature_reserve': return 'park'
     if le == 'garden': return 'garden'
     if le == 'pitch': return 'court' if t.get('sport') in ('tennis', 'basketball', 'badminton', 'volleyball', 'skating') else 'pitch'
@@ -419,24 +494,25 @@ def akind(t):
     if lu == 'recreation_ground': return 'ground'
     if lu == 'greenfield' or na == 'scrub': return 'scrub'
     if na == 'wood' or lu == 'forest': return 'wood'
-    if lu == 'cemetery': return 'cemetery'
+    if lu in ('cemetery', 'churchyard'): return 'cemetery'
+    if lu in ('farmland', 'allotments', 'orchard', 'meadow'): return 'farm'
     if lu == 'railway': return 'railway'
     if lu == 'military': return 'military'
     if lu == 'construction': return 'construction'
     if lu == 'plant_nursery': return 'nursery'
     if lu == 'religious': return 'religious'
-    if lu in ('commercial', 'retail'): return 'commercial'
+    if lu in ('commercial', 'retail', 'industrial', 'harbour'): return 'commercial'
     if lu == 'residential': return 'residential'
     return None
 areas = []; treerows = []
-def add_area(kind, name, ring, holes):
+def add_area(kind, name, ring, holes, src=None):
     ring = clip_poly(clean_ring(ring, 0.03), RECT)
     if len(ring) < 3 or area(ring) < 12: return
     hs = []
     for h in holes:
         h = clip_poly(clean_ring(h, 0.03), RECT)
         if len(h) >= 3 and area(h) > 6: hs.append(h)
-    areas.append(dict(k=AK.index(kind), nm=nm(name), pts=ring, holes=hs, a=area(ring)))
+    areas.append(dict(k=AK.index(kind), nm=nm(name), pts=ring, holes=hs, a=area(ring), src=src))
 for e in q2:
     t = e.get('tags', {})
     if 'highway' in t: continue
@@ -448,7 +524,7 @@ for e in q2:
         kind = akind(t)
         if not kind or len(g) < 4: continue
         if math.hypot(g[0][0] - g[-1][0], g[0][1] - g[-1][1]) > 0.5: continue
-        add_area(kind, tagname(t), g, [])
+        add_area(kind, '' if re.search(r'road$', tagname(t), re.I) else tagname(t), g, [], ('way', e['id']))
     elif e['type'] == 'relation':
         kind = akind(t)
         if not kind: continue
@@ -456,7 +532,7 @@ for e in q2:
         inner = [[P(p['lon'], p['lat']) for p in (m.get('geometry') or [])] for m in e.get('members', []) if m.get('role') == 'inner' and m.get('geometry')]
         irings = join_rings(inner)
         for o in join_rings(outer):
-            add_area(kind, tagname(t), o, [h for h in irings if pip(h[0][0], h[0][1], o)])
+            add_area(kind, tagname(t), o, [h for h in irings if pip(h[0][0], h[0][1], o)], ('relation', e['id']))
 # water / landuse seen only in the first query
 have = {(round(a['pts'][0][0]), round(a['pts'][0][1])) for a in areas}
 for e in q1:
@@ -465,152 +541,89 @@ for e in q1:
     kind = akind(t)
     g = geom(e)
     if not kind or len(g) < 4 or math.hypot(g[0][0] - g[-1][0], g[0][1] - g[-1][1]) > 0.5: continue
-    n0 = len(areas); add_area(kind, tagname(t), g, [])
+    n0 = len(areas); add_area(kind, tagname(t), g, [], ('way', e['id']))
     if len(areas) > n0 and (round(areas[-1]['pts'][0][0]), round(areas[-1]['pts'][0][1])) in have: areas.pop()
 areas.sort(key=lambda a: -a['a'])
 print('areas', len(areas), collections.Counter(AK[a['k']] for a in areas).most_common(), 'tree rows', len(treerows))
 
-# ================================================================ rivers and drains
-q4 = load('osm_rivers')['elements']
-rivers = []; rivpoly = []
-FAR = 13000
-def clip_far(pts):
-    out = []; cur = []
-    for p in pts:
-        if math.hypot(p[0], p[1]) < FAR: cur.append(p)
-        else:
-            if len(cur) > 1: out.append(cur)
-            cur = []
-    if len(cur) > 1: out.append(cur)
-    return out
+# ================================================================ rivers and the sea
+q4 = load('osm_water')['elements']
 def simplify(pts, tol):
-    if len(pts) < 3: return pts
-    keep = [pts[0]]
-    for p in pts[1:-1]:
-        if math.hypot(p[0] - keep[-1][0], p[1] - keep[-1][1]) >= tol: keep.append(p)
-    keep.append(pts[-1]); return keep
+    """Douglas-Peucker; tol(point) = how far the line may move there"""
+    if len(pts) < 3: return list(pts)
+    keep = [False] * len(pts); keep[0] = keep[-1] = True; todo = [(0, len(pts) - 1)]
+    while todo:
+        i, j = todo.pop(); (ax, az), (bx, bz) = pts[i], pts[j]; dx = bx - ax; dz = bz - az; l2 = dx * dx + dz * dz; best = 1.0; at = -1
+        for k in range(i + 1, j):
+            x, z = pts[k]; t = max(0, min(1, ((x - ax) * dx + (z - az) * dz) / l2)) if l2 else 0
+            d = math.hypot(x - ax - dx * t, z - az - dz * t) / tol(pts[k])
+            if d > best: best = d; at = k
+        if at >= 0: keep[at] = True; todo += [(i, at), (at, j)]
+    return [p for p, k in zip(pts, keep) if k]
+def coarse(p):
+    """detail falls off with the distance from town: half a metre on the map itself, 60 m on the horizon"""
+    d = max(RECT[0] - p[0], p[0] - RECT[2], RECT[1] - p[1], p[1] - RECT[3], 0)
+    return 0.5 if d < 400 else min(60, 0.5 + (d - 400) / 260)
+def inside_rect(r): return all(RECT[0] <= x <= RECT[2] and RECT[1] <= z <= RECT[3] for x, z in r)
+rivers = []; rivpoly = []; whole = set()      # rivpoly: [outer ring, hole, ...] of water that reaches past the edge of the map
 for e in q4:
-    t = e.get('tags', {})
-    if e['type'] != 'way': continue
-    g = geom(e)
-    if t.get('natural') == 'water':
-        if len(g) >= 4:
-            r = simplify(clean_ring(g, 0.5), 25)
-            c = cen(r)
-            if math.hypot(c[0], c[1]) < FAR + 4000 and len(r) >= 3:
-                rivpoly.append(r); print('river polygon', e['id'], 'n', len(r), 'centre', round(c[0]), round(c[1]), 'area km2', round(area(r) / 1e6, 2))
-        continue
-    name = t.get('name', '')
-    w = 560 if name == 'Yamuna' else 620 if name == 'Ganga' else 26
-    for part in clip_far(g):
-        part = simplify(part, 40 if w > 100 else 15)
-        if len(part) >= 2: rivers.append(dict(w=w, pts=part))
+    if e.get('tags', {}).get('natural') != 'water': continue
+    if e['type'] == 'way': polys = [(geom(e), [])]
+    else:
+        side = lambda role: join_rings([[P(p['lon'], p['lat']) for p in m['geometry']] for m in e.get('members', []) if m.get('role') == role and m.get('geometry')])
+        inner = side('inner'); polys = [(o, [h for h in inner if pip(h[0][0], h[0][1], o)]) for o in side('outer')]
+    for o, holes in polys:
+        o = simplify(clean_ring(o, 0.5), coarse) if len(o) > 3 else []
+        if len(o) < 3 or area(o) < 6000 or inside_rect(o): continue
+        rivpoly.append([o] + [h for h in (simplify(clean_ring(h, 0.5), coarse) for h in holes) if len(h) >= 3 and area(h) > 400]); whole.add((e['type'], e['id']))
+areas = [a for a in areas if not (AK[a['k']] == 'water' and a['src'] in whole)]       # those are drawn whole, not clipped
+# the coastline: pieces that follow one another (land on the left), joined into one mainland shore and the islands
+ways = [geom(e) for e in q4 if e['type'] == 'way' and e.get('tags', {}).get('natural') == 'coastline']
+ck = lambda p: (round(p[0], 2), round(p[1], 2))
+begin = {ck(w[0]): i for i, w in enumerate(ways)}; tails = {ck(w[-1]) for w in ways}; left = set(range(len(ways)))
+def follow(i):
+    line = []
+    while i is not None and i in left:
+        left.discard(i); line += ways[i] if not line else ways[i][1:]; i = begin.get(ck(ways[i][-1]))
+    return line
+shores = [follow(i) for i in range(len(ways)) if ck(ways[i][0]) not in tails]
+loops = []
+while left: loops.append(follow(min(left)))
+shores.sort(key=lambda l: min(math.hypot(x, z) for x, z in l)); shore = shores[0]
+if len(shores) > 1: print('other open pieces of coast ignored:', [len(l) for l in shores[1:]])
+shore = simplify(shore, coarse)
+islands = [r for r in (simplify(clean_ring(l, 0.3), coarse) for l in loops if len(l) > 4) if len(r) >= 3 and area(r) > (250 if math.hypot(*r[0]) < 7000 else 40000)]
+print('coast: points', len(shore), 'from', [round(v / 1000, 1) for v in shore[0]], 'to', [round(v / 1000, 1) for v in shore[-1]], 'km; islands', len(islands), 'rivers reaching out', len(rivpoly))
 for e in q1:
     t = e.get('tags', {})
     if e['type'] == 'way' and t.get('waterway') in ('stream', 'drain', 'canal', 'ditch'):
         if t.get('tunnel') or t.get('covered'): continue
         for part in clip_line(geom(e), RECT):
             if len(part) >= 2: rivers.append(dict(w=5 if t['waterway'] != 'canal' else 9, pts=part))
-print('rivers', len(rivers), [(r['w'], len(r['pts'])) for r in rivers if r['w'] > 100], 'river polygons', len(rivpoly))
+print('streams and drains', len(rivers))
 
-# ================================================================ infill
-# Some neighbourhoods have every lane mapped but no building outlines yet. Rather than leave a maze of
-# empty streets, line those lanes with plausible plots. They are appended after the real buildings.
-import random
-rg = random.Random(20261)
-GEN0 = len(B)
-RWID = {'trunk': 15, 'primary': 13, 'secondary': 10.5, 'tertiary': 8, 'residential': 5.6, 'unclassified': 5.6, 'living_street': 4.2, 'service': 3.4, 'pedestrian': 4.5, 'footway': 1.8, 'path': 1.6, 'cycleway': 2, 'track': 3}
-CG = 100
-gcov = collections.Counter(); grl = collections.Counter()
-for b in B: gcov[(int(b['c'][0] // CG), int(b['c'][1] // CG))] += b['a']
-def walk(pts, step):
-    for i in range(1, len(pts)):
-        ax, az = pts[i - 1]; bx, bz = pts[i]; L = math.hypot(bx - ax, bz - az)
-        if L < 1e-6: continue
-        n = max(1, int(L // step))
-        for k in range(n):
-            t = (k + 0.5) / n; yield ax + (bx - ax) * t, az + (bz - az) * t, (bx - ax) / L, (bz - az) / L, L / n
-for r in roads:
-    if r['k'] not in (3, 4, 5, 6, 7): continue
-    for x, z, ux, uz, l in walk(r['pts'], 10): grl[(int(x // CG), int(z // CG))] += l
-ghost = {k for k in grl if grl[k] >= 150 and gcov[k] / (CG * CG) < 0.05}
-nb = lambda k: [(k[0] + dx, k[1] + dz) for dx in (-1, 0, 1) for dz in (-1, 0, 1)]
-gcore = {k for k in ghost if sum(q in ghost for q in nb(k)) >= 3}
-zone = set(gcore) | {q for k in gcore for q in nb(k) if q in ghost}
-# spatial indexes
-SG = 30
-sgrid = collections.defaultdict(list)      # road / rail segments: (ax, az, bx, bz, clearance)
-def add_seg(pts, hw):
-    for i in range(1, len(pts)):
-        ax, az = pts[i - 1]; bx, bz = pts[i]
-        for cx in range(int(min(ax, bx) // SG) - 1, int(max(ax, bx) // SG) + 2):
-            for cz in range(int(min(az, bz) // SG) - 1, int(max(az, bz) // SG) + 2): sgrid[(cx, cz)].append((ax, az, bx, bz, hw))
-for r in roads: add_seg(r['pts'], RWID[RK[r['k']]] / 2 + 0.9)
-for r in rails: add_seg(r['pts'], 5.0)
-def seg_clear(x, z):
-    for ax, az, bx, bz, hw in sgrid.get((int(x // SG), int(z // SG)), []):
-        dx = bx - ax; dz = bz - az; l2 = dx * dx + dz * dz or 1; t = max(0, min(1, ((x - ax) * dx + (z - az) * dz) / l2))
-        if math.hypot(x - ax - dx * t, z - az - dz * t) < hw: return False
-    return True
-bb = collections.defaultdict(list)          # building outlines by cell
-def add_bb(pts):
-    x0 = min(p[0] for p in pts); x1 = max(p[0] for p in pts); z0 = min(p[1] for p in pts); z1 = max(p[1] for p in pts)
-    rec = (x0, z0, x1, z1, pts)
-    for cx in range(int(x0 // SG), int(x1 // SG) + 1):
-        for cz in range(int(z0 // SG), int(z1 // SG) + 1): bb[(cx, cz)].append(rec)
-for b in B: add_bb(b['pts'])
-def bb_clear(pts, samples, c, u, n, hw_, hd_, pad):
-    """no existing outline may touch this rectangle (centre c, axes u/n, half sizes hw_/hd_)"""
-    x0 = min(p[0] for p in pts) - pad; x1 = max(p[0] for p in pts) + pad; z0 = min(p[1] for p in pts) - pad; z1 = max(p[1] for p in pts) + pad
-    seen = set()
-    for cx in range(int(x0 // SG), int(x1 // SG) + 1):
-        for cz in range(int(z0 // SG), int(z1 // SG) + 1):
-            for o in bb.get((cx, cz), []):
-                if id(o) in seen: continue
-                seen.add(id(o))
-                if not (o[0] < x1 and o[2] > x0 and o[1] < z1 and o[3] > z0): continue
-                for q in o[4]:
-                    dx = q[0] - c[0]; dz = q[1] - c[1]
-                    if abs(dx * u[0] + dz * u[1]) < hw_ + pad and abs(dx * n[0] + dz * n[1]) < hd_ + pad: return False
-                for x, z in samples:
-                    if pip(x, z, o[4]): return False
-    return True
-NOB = {'park', 'garden', 'grass', 'ground', 'pitch', 'court', 'stadium', 'wood', 'cemetery', 'water', 'railway', 'nursery', 'scrub'}
-noa = []
-for a in areas:
-    if AK[a['k']] in NOB: noa.append((min(p[0] for p in a['pts']), min(p[1] for p in a['pts']), max(p[0] for p in a['pts']), max(p[1] for p in a['pts']), a['pts']))
-def area_clear(x, z):
-    for x0, z0, x1, z1, pts in noa:
-        if x0 <= x <= x1 and z0 <= z <= z1 and pip(x, z, pts): return False
-    return True
-gen = 0
-for row in (0, 1):                               # street-front plots first, then a row behind them
-  for r in roads:
-    if r['k'] not in (3, 4, 5, 6) or (r['f'] & 1): continue
-    hw = RWID[RK[r['k']]] / 2
-    for side in (1, -1):
-        d_next = rg.uniform(0, 6); acc = 0.0
-        for i in range(1, len(r['pts'])):
-            ax, az = r['pts'][i - 1]; bx, bz = r['pts'][i]; L = math.hypot(bx - ax, bz - az)
-            if L < 1e-6: continue
-            ux = (bx - ax) / L; uz = (bz - az) / L; nx = uz * side; nz = -ux * side
-            while d_next < acc + L:
-                t = d_next - acc; w = rg.uniform(5.5, 11.5); dp = rg.uniform(7.5, 14.0); sb = hw + rg.uniform(1.2, 3.0) + row * rg.uniform(14.5, 17.0)
-                d_next += w + (0.25 if rg.random() < 0.6 else rg.uniform(0.8, 3.0))
-                if t + w > L + 0.5: continue
-                if rg.random() < (0.08 if row == 0 else 0.35): continue
-                cx = ax + ux * (t + w / 2) + nx * (sb + dp / 2); cz = az + uz * (t + w / 2) + nz * (sb + dp / 2)
-                if (int(cx // CG), int(cz // CG)) not in zone: continue
-                if not (RECT[0] + 70 < cx < RECT[2] - 70 and RECT[1] + 70 < cz < RECT[3] - 70): continue
-                hx = ux * w / 2; hz = uz * w / 2; qx = nx * dp / 2; qz = nz * dp / 2
-                pts = [(cx - hx - qx, cz - hz - qz), (cx + hx - qx, cz + hz - qz), (cx + hx + qx, cz + hz + qz), (cx - hx + qx, cz - hz + qz)]
-                samples = pts + [(cx, cz)] + [((pts[k][0] + pts[(k + 1) % 4][0]) / 2, (pts[k][1] + pts[(k + 1) % 4][1]) / 2) for k in range(4)]
-                if not all(seg_clear(x, z) and area_clear(x, z) for x, z in samples): continue
-                if not bb_clear(pts, samples, (cx, cz), (ux, uz), (nx, nz), w / 2, dp / 2, 0.12): continue
-                if area2(pts) < 0: pts.reverse()
-                B.append(dict(pts=pts, holes=[], lv=0, ty=0, nm=-1, c=(cx, cz), a=w * dp)); add_bb(pts); gen += 1
-            acc += L
-print('infill: ghost cells', len(ghost), 'zone', len(zone), 'generated buildings', gen, 'total', len(B))
+# ================================================================ neighbourhoods and landmarks
+PR = {'town': 0, 'suburb': 72, 'quarter': 70, 'village': 72, 'neighbourhood': 56, 'locality': 58}
+locs = []
+for e in q1:
+    t = e.get('tags', {}); name = tagname(t); pr = PR.get(t.get('place'))
+    if e['type'] != 'node' or not pr or not name or re.search(r'colony|clinic|centre', name, re.I): continue
+    x, z = P(e['lon'], e['lat'])
+    if X0 < x < X1 and Z0 < z < Z1: locs.append([nm(name), round(x), round(z), pr])
+marks = {'fort': None, 'light': None, 'temple': None, 'mole': [], 'pier': []}      # drawn as models of their own, see src/landmarks.js
+# the open court inside the fort walls (north, east, south, west corner), drawn by hand over the mapped outline: the walls
+# and the two corner bastions are solid, everything within these corners is open to the sky
+COURT = [(-736.2, 58.9), (-662.6, 131.8), (-700.8, 153.7), (-766.0, 86.6)]
+for e in q1:
+    t = e.get('tags', {}); g = geom(e)
+    if t.get('historic') in ('castle', 'fort') and len(g) > 6: marks['fort'] = clean_ring(g)
+    elif t.get('man_made') == 'lighthouse' and g: marks['light'] = cen(clean_ring(g))
+    elif t.get('amenity') == 'place_of_worship' and 'building' not in t and tagname(t) == TEMPLE and len(clean_ring(g)) == 4:
+        r = clean_ring(g); r = r if area2(r) > 0 else r[::-1]; k = min(range(4), key=lambda i: r[i][0] + r[i][1]); marks['temple'] = r[k:] + r[:k]      # corners: north-west, north-east, south-east, south-west
+    elif t.get('man_made') in ('breakwater', 'pier') and len(g) > 3:
+        r = clean_ring(g)
+        if len(r) >= 3: marks['mole' if t['man_made'] == 'breakwater' else 'pier'].append(r)
+print('neighbourhoods', len(locs), 'landmarks', {k: (len(v) if v else 0) for k, v in marks.items()})
 
 # ================================================================ write
 bx0 = min(p[0] for b in B for p in b['pts']); bx1 = max(p[0] for b in B for p in b['pts'])
@@ -620,7 +633,6 @@ out = {
     'ext': [round(X0), round(Z0), round(X1), round(Z1)],
     'bext': [round(bx0), round(bz0), round(bx1), round(bz1)],
     'core': CORE,
-    'gen': GEN0,
     'names': names,
     'b': [[b['lv'], b['ty'], b['nm'], enc(b['pts'])] + [enc(h) for h in b['holes']] for b in B],
     'rk': RK,
@@ -633,11 +645,14 @@ out = {
     'tr': [enc(t) for t in treerows],
     'pc': CATS,
     'p': pois,
+    'pl': locs,
     'riv': [[r['w'], enc(r['pts'])] for r in rivers],
-    'rivp': [enc(r) for r in rivpoly],
+    'rivp': [[enc(r) for r in q] for q in rivpoly],
+    'sea': {'c': enc(shore), 'i': [enc(r) for r in islands]},
+    'lm': {'fort': enc(marks['fort']), 'court': enc(COURT), 'light': [round(v, 1) for v in marks['light']], 'temple': enc(marks['temple']), 'mole': [enc(r) for r in marks['mole']], 'pier': [enc(r) for r in marks['pier']]},
 }
 s = json.dumps(out, separators=(',', ':'), ensure_ascii=False)
 open(OUT, 'w', encoding='utf-8').write(s)
 print('wrote', OUT, len(s), 'bytes; names', len(names), 'building verts', sum(len(b['pts']) for b in B))
-for k in ('b', 'r', 'rt', 'rail', 'a', 'p', 'riv', 'rivp', 'names'):
+for k in ('b', 'r', 'rt', 'rail', 'a', 'p', 'pl', 'riv', 'rivp', 'sea', 'names'):
     print('  ', k, len(json.dumps(out[k], separators=(',', ':'), ensure_ascii=False)))

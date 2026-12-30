@@ -239,6 +239,8 @@ body.viewas #backadm{display:flex}
 .lbl{position:absolute;left:0;top:0;margin:0;padding:0;border:0;background:none;white-space:nowrap;font:600 12px/1.2 var(--body);color:#fff;text-shadow:0 0 3px var(--halo),0 0 3px var(--halo),0 1px 2px var(--halo);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .35s,visibility 0s .35s}
 .lbl.on{opacity:1;visibility:visible;transition:opacity .35s}
 .lbl.street{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.94)}
+.lbl.area{font:600 12.5px/1.2 var(--display);letter-spacing:.15em;text-transform:uppercase;color:rgba(255,255,255,.9)}
+.lbl.sea{font:italic 500 18px/1.2 var(--display);letter-spacing:.14em;color:rgba(222,240,250,.9);text-shadow:0 1px 4px rgba(4,26,44,.6)}
 .lbl.place{display:flex;align-items:center;gap:5px;padding:2px;cursor:pointer}
 .lbl.place.on{pointer-events:auto}
 .lbl.place span{max-width:200px;overflow:hidden;text-overflow:ellipsis}

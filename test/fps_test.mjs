@@ -18,7 +18,7 @@ async function run(label, w, h, dpr, mobile, q) {
   await measure(page, label + ' home, day');
   await page.evaluate('__app.setHour(21.5)'); await sleep(2500);
   await measure(page, label + ' home, night', 'out/t_' + label + '_night_home.jpg');
-  await page.evaluate('{ const c = __app.ctx; c.cam.position.set(-1100, 40, -120); c.ctl.target.set(-1347, 12, -189); c.ctl.update(); c.shadowDirty = true; }'); await sleep(2500);
+  await page.evaluate('{ const c = __app.ctx; c.cam.position.set(-480, 40, -5); c.ctl.target.set(-662, 12, -184); c.ctl.update(); c.shadowDirty = true; }'); await sleep(2500);
   await measure(page, label + ' street, night', 'out/t_' + label + '_night_street.jpg');
   await page.evaluate('__app.setHour(16.77)'); await sleep(2500);
   await measure(page, label + ' street, sunset', 'out/t_' + label + '_sunset_street.jpg');

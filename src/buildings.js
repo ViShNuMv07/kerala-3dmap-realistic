@@ -1,5 +1,6 @@
-// Buildings: 32k OpenStreetMap footprints extruded into tiled meshes with a procedural facade
-// (plaster, windows, shopfronts, signboards, parapets, roof terraces with stair rooms and water tanks).
+// Buildings: 20k OpenStreetMap footprints extruded into tiled meshes with a procedural facade
+// (plaster, windows, shopfronts, signboards). Many small houses carry the hipped, clay-tiled roof of the Malabar coast,
+// the others a flat terrace with parapet, stair room and water tank.
 import { THREE, MAP, U, ctx, dec, hash1, clamp, TIER, pip, EXT, nameOf } from './core.js';
 import { Earcut } from 'three/src/extras/Earcut.js';
 import { patch, patchDepth } from './atmo.js';
@@ -16,13 +17,14 @@ const GC = 32, bgrid = new Map(), GK = (cx, cz) => (cx + 2048) * 8192 + (cz + 20
 // ---- palettes (sRGB bytes)
 const hex = a => a.map(h => [(h >> 16) & 255, (h >> 8) & 255, h & 255]);
 const PAL = {
-  home: hex([0xe8dcc0, 0xead9a0, 0xece8de, 0xe6c4b8, 0xe9c9a4, 0xd9e0e2, 0xd8e0d0, 0xd2d0ca, 0xb9b5ab, 0xcdb892, 0xd8b46a, 0xcf9a78, 0xf0ede4, 0xdcd3c0, 0xc9c2b2, 0xe3d2b4, 0xe6dfcf, 0xd9cdb5, 0xefe6d2, 0xc7bca6, 0xe2d6bd, 0xc3d2dc, 0xdccfe0, 0xf2efe8]),
+  home: hex([0xf0ece0, 0xf2efe8, 0xece4cf, 0xf0e6c4, 0xead9a0, 0xe9c9a4, 0xe6c4b8, 0xd9e0e2, 0xcfe0d2, 0xbfd8cc, 0xc3d2dc, 0xd2d0ca, 0xc4beb0, 0xe0b27a, 0xe2a88c, 0xf0ede4, 0xdcd3c0, 0xe3d2b4, 0xe6dfcf, 0xefe6d2, 0xe2d6bd, 0xb8d0dc, 0xdccfe0, 0xf4f1ea]),
   shop: hex([0xd9d9d6, 0xebebe8, 0xd8cdb8, 0xcdb48e, 0xc2c9cf, 0xe4dccb, 0xb9a68a, 0xd0d4d8]),
   tower: hex([0xaebfcd, 0xc4ccd2, 0x9fb2c2, 0xd6d6d2, 0xb7c3bd]),
   inst: hex([0xece6d6, 0xe0d5bd, 0xd9b56d, 0xdcc49a, 0xe6dccb, 0xd2b08a]),
-  brick: hex([0x9a4f38, 0xa85a40, 0x8c4a36, 0xb06a4c]),
+  brick: hex([0xb5714f, 0xbd7c5a, 0xa8694c, 0xc08a68]),                       // laterite blocks
   roof: hex([0xa9a7a1, 0x8a8882, 0x77746f, 0xbdbab1, 0x9b968c, 0xd9d6cc, 0x86827b, 0xb4a999]),
-  tile: hex([0xb9735a, 0xa8644e]),
+  tile: hex([0xa4553c, 0x94492f, 0xb0644a, 0x8a4434, 0x7c4336, 0x9c5a44, 0x704238, 0xb46d52, 0x8f4e3c]),
+  sheet: hex([0x4f7fae, 0x5f8f80, 0xa4483a, 0x9aa4a8, 0x8f9aa0]),
   tank: hex([0x16171a, 0x16171a, 0x16171a, 0x2a4e86, 0xe6e6e2, 0x1b1c20]),
 };
 const pick = (pal, r) => pal[Math.min(pal.length - 1, Math.floor(r * pal.length))];
@@ -45,7 +47,13 @@ function prepare() {
   const DC = 45, dens = new Map(), DK = (x, z) => Math.floor(x / DC) * 4096 + Math.floor(z / DC);
   for (const b of B) { const k = DK(b.cx, b.cz); dens.set(k, (dens.get(k) || 0) + 1); }
   const densAt = (x, z) => { let s = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) s += dens.get(DK(x + i * DC, z + j * DC)) || 0; return s; };
-  // 3. heights
+  // 3. a grid for "which building is here?", then what the map knows about places of worship (1 hindu, 2 muslim, 3 christian)
+  for (let i = 0; i < N; i++) {
+    const b = B[i], gx0 = Math.floor(b.bb[0] / GC), gx1 = Math.floor(b.bb[2] / GC), gz0 = Math.floor(b.bb[1] / GC), gz1 = Math.floor(b.bb[3] / GC);
+    for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) { const k = GK(gx, gz); let a = bgrid.get(k); if (!a) bgrid.set(k, a = []); a.push(i); }
+  }
+  for (const p of MAP.p) if (MAP.pc[p[0]] === 'worship') { const i = buildingAt(p[2], p[3]); if (i >= 0 && B[i].ty === 7) B[i].faith = p[5]; }
+  // 4. heights and roofs
   for (let i = 0; i < N; i++) {
     const b = B[i], r = hash1(i * 13 + 1), r2 = hash1(i * 29 + 5), d = densAt(b.cx, b.cz); let nf;
     b.dens = d;
@@ -57,32 +65,52 @@ function prepare() {
       case 4: nf = 2 + Math.floor(r * 2); break;
       case 5: nf = 3 + Math.floor(r * 3); break;
       case 6: nf = 2 + Math.floor(r * 2); break;
-      case 7: nf = 2; break;
+      case 7: nf = b.area > 330 ? 3 : 2; break;
       case 8: nf = 2; break;
       case 9: nf = 1; break;
       case 10: nf = 2 + Math.floor(r * 4); break;
       default:
+        // one or two floors almost everywhere, more in the bazaar streets and along the main roads
         if (b.area < 22) nf = 1;
-        else if (d >= 34) nf = 2 + (r < 0.42 ? 0 : r < 0.84 ? 1 : 2);
-        else if (d >= 14) nf = 1 + (r < 0.24 ? 0 : r < 0.76 ? 1 : 2);
-        else nf = (r < 0.5 ? 1 : 2) + (b.area > 650 && r2 > 0.6 ? 1 : 0);
+        else if (d >= 34) nf = 1 + (r < 0.34 ? 0 : r < 0.88 ? 1 : 2);
+        else if (d >= 14) nf = 1 + (r < 0.48 ? 0 : r < 0.96 ? 1 : 2);
+        else nf = (r < 0.55 ? 1 : 2) + (b.area > 650 && r2 > 0.6 ? 1 : 0);
     }
-    b.nf = nf; b.par = (b.ty === 9 || b.area < 14) ? 0 : PAR;
+    b.shop = (b.ty === 1 || b.ty === 3) || (b.ty === 0 && b.area < 1400 && mainGrid.dist(b.cx, b.cz) < 20 && r2 < (d >= 30 ? 0.82 : d >= 18 ? 0.55 : 0.28));      // rows of shops in town, now and then one farther out
+    if (b.shop && !b.lv && b.area > 60 && nf < 3 && r > 0.35) nf++;
+    b.grand = b.ty === 7 && GRAND.test(nameOf(b.nm));
+    b.own = b.ty === 7 && (b.faith === 3 || /church|cathedral|odathil/i.test(nameOf(b.nm)));  // their roofs are made in landmarks.js
+    // a tiled hipped roof needs a four-cornered outline that is close to a rectangle
+    const share = b.ty === 0 ? (nf > 2 ? 0 : b.shop ? 0.30 : d >= 34 ? 0.50 : 0.56) : b.ty === 7 ? (b.own || (b.faith === 2 && !b.grand) ? 0 : 1) : b.ty === 4 ? 0.6 : b.ty === 6 ? 0.35 : 0;
+    b.hip = hash1(i * 37 + 23) < share && nf <= 3 && b.area >= 20 && b.area < 900 ? hipRoof(b) : null;
+    b.nf = nf; b.par = b.hip || b.own || b.ty === 9 || b.area < 14 ? 0 : PAR;
     b.h = PLINTH + nf * FH + b.par;
     if (b.ty === 9) b.h = 4.2;
-    if (b.ty === 7 && /cathedral/i.test(nameOf(b.nm))) { b.h = /all saints/i.test(nameOf(b.nm)) ? 14.5 : 17; b.cathedral = true; }
-    b.shop = (b.ty === 1 || b.ty === 3) || (b.ty === 0 && b.area < 1400 && mainGrid.dist(b.cx, b.cz) < 20 && r2 < 0.82);
-    // grid for point queries
-    const gx0 = Math.floor(b.bb[0] / GC), gx1 = Math.floor(b.bb[2] / GC), gz0 = Math.floor(b.bb[1] / GC), gz1 = Math.floor(b.bb[3] / GC);
-    for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) { const k = GK(gx, gz); let a = bgrid.get(k); if (!a) bgrid.set(k, a = []); a.push(i); }
+    if (b.hip) b.top = b.h + b.hip.rise;
   }
-  // 4. construction animation: a wave from the centre outward, low buildings first, towers last
+  // 5. construction animation: a wave from the centre outward, low buildings first, towers last
   const order = B.map((b, i) => i).sort((a, b) => Math.hypot(B[a].cx, B[a].cz) - Math.hypot(B[b].cx, B[b].cz));
   const rr = new Float32Array(N); order.forEach((i, k) => { rr[i] = k / Math.max(1, N - 1); });
   let hmin = 1e9, hmax = 0; for (const b of B) { hmin = Math.min(hmin, b.h); hmax = Math.max(hmax, b.h); }
   let smax = 0; const sc = B.map((b, i) => { const s = 0.5 * rr[i] + 0.5 * (b.h - hmin) / Math.max(1, hmax - hmin); if (s > smax) smax = s; return s; });
   B.forEach((b, i) => { b.delay = sc[i] / smax * (WAVE - DUR); });
   sortedDelays = B.map(b => b.delay).sort((a, b) => a - b); TOT = N;
+}
+
+// the places of worship that are lit up at night
+const GRAND = /cathedral|rosary|thiruvangad|odathil|jagannath/i;
+const EAVE = 0.55, PITCH = 0.52;             // how far the roof reaches past the walls; rise per metre
+/** corners and ridge of a hipped roof over a four-cornered outline, or null when it is not rectangular enough */
+function hipRoof(b) {
+  const r = b.ring; if (r.length !== 8 || b.holes.length) return null;
+  const e = []; for (let k = 0; k < 4; k++) { const j = (k + 1) % 4, dx = r[j * 2] - r[k * 2], dz = r[j * 2 + 1] - r[k * 2 + 1], l = Math.hypot(dx, dz); if (l < 3) return null; e.push([dx / l, dz / l, l]); }
+  for (let k = 0; k < 4; k++) { const q = e[(k + 1) % 4]; if (Math.abs(e[k][0] * q[0] + e[k][1] * q[1]) > 0.17) return null; }
+  const s = e[0][2] + e[2][2] >= e[1][2] + e[3][2] ? 0 : 1, long = (e[s][2] + e[s + 2][2]) / 2, short = (e[(s + 1) % 4][2] + e[(s + 3) % 4][2]) / 2, u = e[s], c = [];
+  if (short > 17 || long > short * 9) return null;
+  const px = -u[1], pz = u[0];                // across the ridge
+  for (let k = 0; k < 4; k++) { const x = r[((s + k) % 4) * 2], z = r[((s + k) % 4) * 2 + 1], a = (x - b.cx) * u[0] + (z - b.cz) * u[1] > 0 ? EAVE : -EAVE, q = (x - b.cx) * px + (z - b.cz) * pz > 0 ? EAVE : -EAVE; c.push([x + u[0] * a + px * q, z + u[1] * a + pz * q]); }
+  const half = Math.max(0, (long - short * 0.92) / 2);
+  return { c, r0: [b.cx - u[0] * half, b.cz - u[1] * half], r1: [b.cx + u[0] * half, b.cz + u[1] * half], rise: short / 2 * PITCH, drop: EAVE * PITCH };
 }
 
 export function buildingAt(x, z) {
@@ -140,9 +168,15 @@ if(vNrm.y>0.5){
  col*=0.93+0.14*vn(p*1.9+seed*13.0)*nearK;
  col*=1.0-0.24*smoothstep(0.60,0.9,vn(p*0.09+seed*7.0));
  if(style>3.5&&style<4.5){float rib=0.5+0.5*sin(dot(p,vec2(0.92,0.39))*12.566);col*=0.9+0.14*rib*(1.0-smoothstep(25.0,160.0,cdist));bRough=0.42;bMetal=0.55;}
- else if(style>1.5&&style<2.5){vec2 tp=p*vec2(3.2,3.2);col*=0.9+0.12*step(0.5,fract(tp.x+0.5*step(0.5,fract(tp.y*0.5))))*(1.0-smoothstep(20.0,110.0,cdist));}
+ else if(style>1.5&&style<2.5){           // clay tiles in courses down the slope, weathered and mossy with age
+  vec2 dn=length(vNrm.xz)>0.1?normalize(vNrm.xz):vec2(0.92,0.39),tc=vec2(dot(p,vec2(-dn.y,dn.x))/0.24,dot(p,dn)/0.30);
+  float nt=1.0-smoothstep(16.0,130.0,cdist),old=fract(seed*17.3);
+  col*=mix(1.0,(0.70+0.34*smoothstep(0.0,0.4,fract(tc.y)))*(0.86+0.18*cos(tc.x*6.2832)),nt);
+  col*=1.0+(h21(floor(tc)+seed*31.0)-0.5)*0.34*nt;
+  col=mix(col,vec3(0.050,0.047,0.034),smoothstep(0.42,0.85,vn(p*0.42+seed*40.0))*0.65*old);
+  col=mix(col,col*vec3(1.18,1.05,0.95),smoothstep(0.55,0.8,vn(p*0.8+seed*70.0))*0.5);}
 }else if(style<80.0){
- float ty=mod(style,16.0),shop=step(16.0,mod(style,32.0)),brick=step(32.0,mod(style,64.0)),stone=step(64.0,style);
+ float ty=mod(style,16.0),shop=step(16.0,mod(style,32.0)),brick=step(32.0,mod(style,64.0)),flood=step(64.0,style);
  float u=vFac.x,L=vFac.y,H=vFac.z,y=vY;
  float h1=fract(seed*7.13+0.31),h2=fract(seed*13.71+0.73),h3=fract(seed*29.37+0.17);
  float par=(ty>8.5&&ty<9.5)?0.0:${PAR.toFixed(2)};
@@ -159,13 +193,12 @@ if(vNrm.y>0.5){
  col=mix(col,col*vec3(0.60,0.56,0.50),(1.0-smoothstep(0.0,1.7,y))*0.5);
  col*=1.0-0.18*(1.0-smoothstep(0.0,0.5,y));
  col*=1.0-0.14*smoothstep(H-0.34,H-0.16,y)*(1.0-smoothstep(H-0.16,H-0.10,y));
- if(brick>0.5||stone>0.5){
-  vec2 sz=stone>0.5?vec2(0.9,0.42):vec2(0.46,0.16);
-  vec2 bp=vec2(u/sz.x,y/sz.y);bp.x+=0.5*mod(floor(bp.y),2.0);vec2 bf=fract(bp);
-  float nearB=1.0-smoothstep(stone>0.5?40.0:18.0,stone>0.5?200.0:90.0,cdist);
+ if(brick>0.5){                            // walls of bare laterite blocks
+  vec2 bp=vec2(u/0.46,y/0.21);bp.x+=0.5*mod(floor(bp.y),2.0);vec2 bf=fract(bp);
+  float nearB=1.0-smoothstep(18.0,100.0,cdist);
   float mortar=1.0-step(0.07,bf.x)*step(0.12,bf.y);
   col*=mix(1.0,0.82+0.36*h21(floor(bp)+seed*9.0),nearB);
-  col=mix(col,vec3(0.42,0.40,0.36),mortar*0.55*nearB);
+  col=mix(col,vec3(0.40,0.37,0.32),mortar*0.35*nearB);
  }
  if(nb>0.5&&inFl>0.5&&ty<8.5&&L>2.3){
   float cell=L/nb,cu0=u/cell,bi=floor(cu0),cu=fract(cu0);
@@ -228,7 +261,7 @@ if(vNrm.y>0.5){
   }
  }
  col*=mix(1.0,0.84,step(y,${PLINTH.toFixed(2)}));
- if(stone>0.5)bEmis+=col*vec3(1.0,0.78,0.50)*uLamp*0.5*smoothstep(52.0,6.0,vWPos.y);
+ if(flood>0.5)bEmis+=col*vec3(1.0,0.80,0.54)*uLamp*0.42*smoothstep(40.0,3.0,vWPos.y);
 }else{
  bRough=style<90.5?0.42:0.9;
  col*=0.9+0.14*vn(vWPos.xz*1.7+vWPos.y);
@@ -257,11 +290,11 @@ export function buildBuildings() {
     let flat = b.ring, hi = [];
     if (b.holes.length) { const a = Array.from(b.ring); for (const h of b.holes) { hi.push(a.length / 2); for (const v of h) a.push(v); } flat = a; }
     b.tri = Earcut.triangulate(flat, hi, 2); b.flat = flat;
-    nv += ringV; ni += b.tri.length;
+    if (b.hip) { nv += 14; ni += 18; } else { nv += ringV; ni += b.tri.length; }
     // stair room and water tank on the terrace
     b.mum = null; b.tank = null;
     const r = hash1(i * 17 + 9), r2 = hash1(i * 31 + 2);
-    if (b.par > 0 && b.area >= 42 && b.nf <= 7 && b.ty !== 7 && b.ty !== 8 && b.ty !== 10 && r < 0.72) {
+    if (b.par > 0 && b.area >= 42 && b.nf <= 7 && b.ty !== 7 && b.ty !== 8 && b.ty !== 10 && r < 0.62) {
       // align with the longest wall
       let best = 0, bl = 0; for (let k = 0; k < n; k++) { const j = (k + 1) % n, l = Math.hypot(b.ring[j * 2] - b.ring[k * 2], b.ring[j * 2 + 1] - b.ring[k * 2 + 1]); if (l > bl) { bl = l; best = k; } }
       const j = (best + 1) % n, ux = (b.ring[j * 2] - b.ring[best * 2]) / (bl || 1), uz = (b.ring[j * 2 + 1] - b.ring[best * 2 + 1]) / (bl || 1);
@@ -315,19 +348,17 @@ export function buildBuildings() {
       // colours
       const old = b.dens >= 34;
       let wall, brick = 0;
-      if (b.cathedral) wall = [176, 158, 132];
-      else if (b.ty === 1 || b.ty === 3) wall = b.nf >= 5 ? pick(PAL.tower, r) : pick(PAL.shop, r);
+      if (b.ty === 1 || b.ty === 3) wall = b.nf >= 5 ? pick(PAL.tower, r) : pick(PAL.shop, r);
       else if (b.ty >= 4 && b.ty <= 6 || b.ty === 8) wall = pick(PAL.inst, r);
       else if (b.ty === 7) wall = r < 0.5 ? [238, 233, 220] : r < 0.75 ? [236, 196, 120] : [214, 226, 210];
       else if (b.ty === 9) wall = [150, 160, 168];
       else if (b.ty === 10) { wall = [166, 164, 158]; brick = r2 < 0.5 ? 1 : 0; if (brick) wall = pick(PAL.brick, r); }
       else if (r2 < (old ? 0.17 : 0.07)) { wall = pick(PAL.brick, r); brick = 1; }
       else wall = pick(PAL.home, r);
-      const wear = (old ? 0.80 : 0.90) + 0.16 * r2; wall = [wall[0] * wear, wall[1] * wear, wall[2] * wear];
-      let roofC = b.ty === 9 ? [143, 161, 176] : (b.ty === 0 && r2 > 0.94) ? pick(PAL.tile, r) : pick(PAL.roof, hash1(bi * 67 + 1));
-      const roofStyle = b.ty === 9 ? 4 : (b.ty === 0 && r2 > 0.94) ? 2 : 0;
-      if (b.cathedral) roofC = [92, 84, 80];
-      const style = b.ty + (b.shop ? 16 : 0) + (brick ? 32 : 0) + (b.cathedral ? 64 : 0);
+      const wear = (old ? 0.80 : 0.90) + 0.16 * r2; wall = wall.map(v => Math.min(255, v * wear));
+      const rr = hash1(bi * 67 + 1), sheet = b.ty === 9 || ((b.ty < 2 || b.ty === 10) && (b.hip ? rr > 0.93 : rr > 0.90));        // some roofs are covered with painted metal sheets
+      const roofC = sheet ? pick(PAL.sheet, hash1(bi * 73 + 5)) : pick(b.hip ? PAL.tile : PAL.roof, b.hip ? hash1(bi * 61 + 9) : rr / 0.9), roofStyle = sheet ? 4 : b.hip ? 2 : 0;
+      const style = b.ty + (b.shop ? 16 : 0) + (brick ? 32 : 0) + (b.grand ? 64 : 0), Hs = H + (b.hip || b.own ? PAR : 0);        // the facade shader expects a parapet above the top floor
       const bw = 2.8 + (3.8 - 2.8) * ((b.seed * 7.13 + 0.31) % 1), hasWin = b.ty < 7;
       // walls (outer ring, then courtyards with the facing flipped)
       const rings = [b.ring, ...b.holes];
@@ -337,8 +368,8 @@ export function buildBuildings() {
         for (let q = 0; q < n; q++) {
           const j = (q + 1) % n, px = rg[q * 2], pz = rg[q * 2 + 1], qx = rg[j * 2], qz = rg[j * 2 + 1], dx = qx - px, dz = qz - pz, L = Math.hypot(dx, dz) || 1e-4;
           const nx = a2 * dz / L, nz = -a2 * dx / L;
-          const A = vert(px, 0, pz, nx, 0, nz, wall, sd, 0, L, H, style, dl), Bv = vert(qx, 0, qz, nx, 0, nz, wall, sd, L, L, H, style, dl);
-          const C = vert(qx, H, qz, nx, 0, nz, wall, sd, L, L, H, style, dl), D = vert(px, H, pz, nx, 0, nz, wall, sd, 0, L, H, style, dl);
+          const A = vert(px, 0, pz, nx, 0, nz, wall, sd, 0, L, Hs, style, dl), Bv = vert(qx, 0, qz, nx, 0, nz, wall, sd, L, L, Hs, style, dl);
+          const C = vert(qx, H, qz, nx, 0, nz, wall, sd, L, L, Hs, style, dl), D = vert(px, H, pz, nx, 0, nz, wall, sd, 0, L, Hs, style, dl);
           if (a2 > 0) { idx[ix++] = A; idx[ix++] = C; idx[ix++] = Bv; idx[ix++] = A; idx[ix++] = D; idx[ix++] = C; }
           else { idx[ix++] = A; idx[ix++] = Bv; idx[ix++] = C; idx[ix++] = A; idx[ix++] = C; idx[ix++] = D; }
           if (hasWin && L > 2.3 && ri === 0) {
@@ -351,9 +382,17 @@ export function buildBuildings() {
       });
       // roof, recessed behind the parapet
       const yR = H - b.par, f = b.flat, nr = f.length / 2, r0 = v;
-      for (let q = 0; q < nr; q++) vert(f[q * 2], yR, f[q * 2 + 1], 0, 1, 0, roofC, sd, 0, 0, H, roofStyle, dl);
+      if (b.hip) {                           // four slopes from the eaves up to the ridge
+        const { c: q, r0: g0, r1: g1, rise, drop } = b.hip, yE = H - drop, yT = H + rise;
+        for (const pts of [[q[0], q[1], g1, g0], [q[1], q[2], g1], [q[2], q[3], g0, g1], [q[3], q[0], g0]]) {
+          const [a, c, d] = pts, ex = c[0] - a[0], ez = c[1] - a[1], fx = d[0] - a[0], fy = yT - yE, fz = d[1] - a[1];
+          let nx = -ez * fy, ny = ez * fx - ex * fz, nz = ex * fy; const flip = ny < 0, nl = Math.hypot(nx, ny, nz) || 1, k = flip ? -1 / nl : 1 / nl; nx *= k; ny *= k; nz *= k;
+          const at = pts.map((o, i) => vert(o[0], i < 2 ? yE : yT, o[1], nx, ny, nz, roofC, sd, 0, 0, H, roofStyle, dl));
+          for (let i = 2; i < at.length; i++) { idx[ix++] = at[0]; idx[ix++] = at[flip ? i : i - 1]; idx[ix++] = at[flip ? i - 1 : i]; }
+        }
+      } else for (let q = 0; q < nr; q++) vert(f[q * 2], yR, f[q * 2 + 1], 0, 1, 0, roofC, sd, 0, 0, H, roofStyle, dl);
       const tr = b.tri;
-      if (tr.length) {
+      if (tr.length && !b.hip) {
         const a = tr[0], c = tr[1], d = tr[2];
         const up = (f[c * 2 + 1] - f[a * 2 + 1]) * (f[d * 2] - f[a * 2]) - (f[c * 2] - f[a * 2]) * (f[d * 2 + 1] - f[a * 2 + 1]) > 0;
         for (let q = 0; q < tr.length; q += 3) { idx[ix++] = r0 + tr[q]; idx[ix++] = r0 + tr[q + (up ? 1 : 2)]; idx[ix++] = r0 + tr[q + (up ? 2 : 1)]; }

@@ -10,7 +10,7 @@ const HTML = `
 <div id="hud">
  <button id="brand" class="glass" type="button" title="Back to the full view">
   <span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32" width="30" height="30"><rect width="32" height="32" rx="9" fill="var(--accent)"/><path d="M8 23V13.5l5-2.500V23M13 23V9l6-2.500V23M19 23v-9l5 2v7M6.500 23h19" fill="none" stroke="var(--accent-ink)" stroke-width="1.900" stroke-linejoin="round" stroke-linecap="round"/></svg></span>
-  <span class="bt"><b id="brandname"></b><small>Kerala · Civil Lines in 3D</small></span>
+  <span class="bt"><b id="brandname"></b><small>Thalassery, Kerala in 3D</small></span>
  </button>
 
  <nav id="actions" class="glass" aria-label="Map actions">
@@ -61,14 +61,14 @@ const HTML = `
     <div class="btns"><button id="fplace" type="button" class="btn pri">Add, then click its building</button><button id="fcancel" type="button" class="btn" hidden>Cancel</button></div>
     <h3>Paste a list</h3>
     <p class="m">One per line: address | price | beds | note | lat,lon</p>
-    <textarea id="fbulk" rows="4" placeholder="12 Sardar Patel Marg | 1.2 Cr | 3 | Park facing | 25.4521,81.8338"></textarea>
+    <textarea id="fbulk" rows="4" placeholder="12 Logans Road | 1.2 Cr | 3 | Near the fort | 11.7484,75.4928"></textarea>
     <div class="btns"><button id="fimp" type="button" class="btn">Import</button><button id="fclr" type="button" class="btn danger">Clear all listings</button></div>
    </section>
    <section id="tab-labels" class="admp" hidden>
     <h3>Map labels</h3>
     <p class="m">Road names, parks and well-known places come from the map data. Add your own streets or popular places here.</p>
     <div id="lbllist"></div>
-    <label class="fl">Name<input id="ln" placeholder="Civil Lines market"></label>
+    <label class="fl">Name<input id="ln" placeholder="Main market"></label>
     <label class="fl">Kind<select id="lt"><option value="place">Popular place</option><option value="street">Street / road</option></select></label>
     <div class="btns"><button id="lplace" type="button" class="btn pri">Add, then click the map</button></div>
    </section>
@@ -121,7 +121,7 @@ const HTML = `
  <a id="credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">Map data © OpenStreetMap contributors</a>
 </div>
 <div id="labels" aria-hidden="true"></div><div id="tags"></div>
-<div id="intro"><div id="itl"></div><div id="isub">Vishnu, Kerala</div></div><div id="iwash"></div><button id="iskip" type="button">Skip intro ${icon('back', 'flip')}</button>
+<div id="intro"><div id="itl"></div><div id="isub">Thalassery, Kerala</div></div><div id="iwash"></div><button id="iskip" type="button">Skip intro ${icon('back', 'flip')}</button>
 <div id="gate" role="dialog" aria-modal="true" aria-labelledby="gt"><form class="gbox glass" id="gform" autocomplete="off"><h2 id="gt">Admin</h2><p class="m" id="gm"></p><input id="gp" type="password" placeholder="Password" autocomplete="current-password" aria-label="Password"><input id="gp2" type="password" placeholder="Repeat password" autocomplete="new-password" aria-label="Repeat password" hidden><p id="ge" role="alert"></p><div class="btns"><button class="btn pri" id="gok" type="submit">Unlock</button><button class="btn" id="gcancel" type="button">Cancel</button></div></form></div>
 <div id="lost" role="alertdialog" aria-modal="true" aria-labelledby="lt"><div class="gbox glass"><h2 id="lt">The 3D view was paused</h2><p class="m">Your device put the map to sleep to free memory. Reload to carry on.</p><div class="btns"><button class="btn pri" id="lgo" type="button">Reload the map</button><button class="btn" id="llater" type="button">Not now</button></div></div></div>`;
 
@@ -169,7 +169,7 @@ function popover(btn, pop) {
 const pops = [];
 export function closePops() { for (const f of pops) f(); }
 
-export function applyBrand() { const n = STATE.brand || 'Kerala properties'; $('brandname').textContent = n; document.title = n; }
+export function applyBrand() { const n = STATE.brand || 'Thalassery properties'; $('brandname').textContent = n; document.title = n; }
 
 export function initUI() {
   document.body.insertAdjacentHTML('beforeend', HTML);

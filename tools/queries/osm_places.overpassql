@@ -1,4 +1,4 @@
-[out:json][timeout:60][bbox:25.4268,81.8124,25.4704,81.8610];
+[out:json][timeout:90][bbox:11.7256,75.4661,11.7794,75.5184];
 (
   way["railway"~"^(rail|platform)$"];
   way["highway"]["bridge"];
@@ -7,13 +7,16 @@
   way["amenity"~"^(hospital|school|college|university|place_of_worship|bank|police|post_office|cinema|marketplace|bus_station|courthouse|library|townhall)$"]["name"];
   node["shop"~"^(mall|supermarket|department_store)$"]["name"];
   way["shop"~"^(mall|supermarket|department_store)$"]["name"];
-  node["tourism"~"^(hotel|museum|attraction)$"]["name"];
-  way["tourism"~"^(hotel|museum|attraction)$"]["name"];
-  node["railway"="station"];
+  node["tourism"~"^(hotel|museum|attraction|viewpoint)$"]["name"];
+  way["tourism"~"^(hotel|museum|attraction|viewpoint)$"]["name"];
+  nwr["historic"]["name"];
+  way["man_made"~"^(lighthouse|pier|breakwater)$"];
+  node["railway"~"^(station|halt)$"];
+  node["place"~"^(town|village|suburb|quarter|neighbourhood|locality)$"]["name"];
   way["building"]["name"];
   way["building"]["building:levels"];
   way["landuse"];
-  way["natural"="water"];
+  way["natural"~"^(water|wetland|beach|sand)$"];
   way["waterway"];
 );
 out tags geom qt;
