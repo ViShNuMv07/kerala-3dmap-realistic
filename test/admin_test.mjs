@@ -11,7 +11,7 @@ const out = [];
 const ok = (name, cond, extra) => { out.push((cond ? 'PASS ' : 'FAIL ') + name + (extra ? '  -> ' + extra : '')); };
 async function open(url, w = 1440, h = 900) {
   const page = await browser.newPage(); await page.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
-  page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') console.log('[' + m.type() + ']', m.text().slice(0, 400)); });
+  page.on('console', m => { if (/^(error|warn)/.test(m.type())) console.log('[' + m.type() + ']', m.text().slice(0, 400)); });
   page.on('pageerror', e => console.log('[pageerror]', String(e.message).slice(0, 800)));
   const c = await page.createCDPSession(); await c.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: DL });
   await page.goto(url, { waitUntil: 'load' }); await page.waitForFunction('window.__app && window.__app.ctx.ready', { timeout: 120000 });
@@ -38,7 +38,7 @@ try {
   await sleep(600); await page.screenshot({ path: 'out/i_admin.jpg', type: 'jpeg', quality: 85 });
   // add a listing
   await page.click('#tabs [data-t=manage]'); await sleep(200);
-  await page.type('#fa', '14 Holloway Road, Palissery'); await page.type('#fp', '1.35 Cr'); await page.type('#fb', '3'); await page.type('#fba', '2'); await page.type('#far', '1850'); await page.select('#fty', 'House'); await page.type('#ft', 'Park facing, <b>freshly</b> painted');
+  await page.type('#fa', '14 Al Safa Street, Al Wasl'); await page.type('#fp', '1.35M'); await page.type('#fb', '3'); await page.type('#fba', '2'); await page.type('#far', '1850'); await page.select('#fty', 'Villa'); await page.type('#ft', 'Park facing, <b>freshly</b> painted');
   await page.screenshot({ path: 'out/i_manage.jpg', type: 'jpeg', quality: 85 });
   await page.click('#fplace'); await sleep(300);
   ok('pick mode toast', (await page.evaluate('document.getElementById("toast").textContent')).startsWith('Click the building'));
@@ -49,15 +49,15 @@ try {
   await page.screenshot({ path: 'out/i_placed.jpg', type: 'jpeg', quality: 85 });
   // edit it
   await page.click('#dedit'); await sleep(200);
-  ok('edit form filled', await page.evaluate('document.getElementById("fa").value + "|" + document.getElementById("fp").value + "|" + document.getElementById("fplace").textContent') === '14 Holloway Road, Palissery|1.35 Cr|Save changes');
-  await page.evaluate('document.getElementById("fp").value=""'); await page.type('#fp', '1.4 Cr'); await page.click('#fplace'); await sleep(300);
-  ok('edit saved', await page.evaluate('__app.STATE.listings.find(l => l.id === 6).price') === 14000000);
+  ok('edit form filled', await page.evaluate('document.getElementById("fa").value + "|" + document.getElementById("fp").value + "|" + document.getElementById("fplace").textContent') === '14 Al Safa Street, Al Wasl|1.35M|Save changes');
+  await page.evaluate('document.getElementById("fp").value=""'); await page.type('#fp', '1.4M'); await page.click('#fplace'); await sleep(300);
+  ok('edit saved', await page.evaluate('__app.STATE.listings.find(l => l.id === 6).price') === 1400000);
   // bulk import
   await page.click('#tabs [data-t=manage]'); await sleep(100);
-  await page.evaluate('document.getElementById("fbulk").value = "9 Pier Road | 95 L | 2 | Near the market | 11.7484,75.4928\\nNo place given | 40 L | 1 | note"');
+  await page.evaluate('document.getElementById("fbulk").value = "9 Al Attar Street | 950K | 2 | Near the park | 25.2002,55.2620\\nNo place given | 400K | 1 | note"');
   await page.click('#fimp'); await sleep(300);
   ok('bulk import', await page.evaluate('__app.STATE.listings.length') === 8, await page.evaluate('document.getElementById("toast").textContent'));
-  ok('imported one is on a building', await page.evaluate('__app.STATE.listings[6].bi != null && __app.STATE.listings[7].bi == null'));
+  ok('imported one is on a building', await page.evaluate('__app.STATE.listings[6].bi != null && __app.STATE.listings[6].price === 950000 && __app.STATE.listings[7].bi == null'));
   await page.screenshot({ path: 'out/i_list.jpg', type: 'jpeg', quality: 85 });
   // label
   await page.click('#tabs [data-t=labels]'); await sleep(100); await page.type('#ln', 'Test Market'); await page.click('#lplace'); await sleep(200);
@@ -65,8 +65,8 @@ try {
   ok('label added', await page.evaluate('__app.STATE.labels.length') === 2, await page.evaluate('JSON.stringify(__app.STATE.labels[1])'));
   // settings
   await page.click('#tabs [data-t=set]'); await sleep(100);
-  await page.evaluate('document.getElementById("sb").value=""'); await page.type('#sb', 'Test Realty'); await page.type('#sw', '+91 99999-99999');
-  ok('brand applied', await page.evaluate('document.getElementById("brandname").textContent + "|" + document.title + "|" + __app.STATE.wa') === 'Test Realty|Test Realty|919999999999');
+  await page.evaluate('document.getElementById("sb").value=""'); await page.type('#sb', 'Test Realty'); await page.type('#sw', '+971 50 000 0000');
+  ok('brand applied', await page.evaluate('document.getElementById("brandname").textContent + "|" + document.title + "|" + __app.STATE.wa') === 'Test Realty|Test Realty|971500000000');
   await page.screenshot({ path: 'out/i_settings.jpg', type: 'jpeg', quality: 85 });
   // view as customer and back
   await page.click('#morebtn'); await sleep(100); await page.click('#viewas'); await sleep(300);
@@ -82,7 +82,7 @@ try {
   // reopen the downloaded copy
   const html = fs.readFileSync(file, 'utf8');
   const st = JSON.parse(/<script id="state" type="application\/json">([\s\S]*?)<\/script>/.exec(html)[1]);
-  ok('saved state', st.brand === 'Test Realty' && st.listings.length === 8 && st.labels.length === 2 && st.pw && st.pw.i === 150000 && st.wa === '919999999999', JSON.stringify({ brand: st.brand, n: st.listings.length, labels: st.labels.length, pw: !!st.pw }));
+  ok('saved state', st.brand === 'Test Realty' && st.listings.length === 8 && st.labels.length === 2 && st.pw && st.pw.i === 150000 && st.wa === '971500000000', JSON.stringify({ brand: st.brand, n: st.listings.length, labels: st.labels.length, pw: !!st.pw }));
   ok('title rewritten', /<title>Test Realty<\/title>/.test(html));
   page = await open('file://' + file + '#admin');
   ok('gate asks for the password', await page.evaluate('document.getElementById("gt").textContent') === 'Admin login');
@@ -97,7 +97,7 @@ try {
   await page.evaluate('location.hash = ""'); await sleep(300);
   await page.evaluate('__app.openCard(6, false)'); await sleep(300);
   const wa = await page.evaluate('document.getElementById("cwa").href');
-  ok('WhatsApp link', wa.startsWith('https://wa.me/919999999999?text=Hi%2C%20I%20am%20interested%20in%20this%20property%3A%2014%20Holloway%20Road'), wa.slice(0, 140));
+  ok('WhatsApp link', wa.startsWith('https://wa.me/971500000000?text=Hi%2C%20I%20am%20interested%20in%20this%20property%3A%2014%20Al%20Safa%20Street'), wa.slice(0, 140));
   ok('unplaced listing hidden from customers', await page.evaluate('document.querySelectorAll("#llist .lr").length') === 7);
   // clear all (two presses)
   await page.evaluate('location.hash = "#admin"'); await sleep(300); await page.click('#tabs [data-t=manage]'); await sleep(100);

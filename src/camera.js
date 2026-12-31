@@ -1,6 +1,7 @@
 // Camera moves: smooth flights, keyboard flying (W A S D, Q / E, Shift), zoom / north / plan-view buttons.
 import { THREE, ctx, clamp, emit } from './core.js';
-import { HOME } from './engine.js';
+import { HOME, HOME_AT } from './engine.js';
+import { roofAt } from './buildings.js';
 
 const v = new THREE.Vector3(), mf = new THREE.Vector3(), mr = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);
 const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -11,7 +12,7 @@ export function flyTo(p1, l1, dur = 2.2, after) {
   emit('flystart');
   const { cam, ctl } = ctx; ctl.autoRotate = false;
   fl = { t0: performance.now(), d: (reduceMotion ? Math.min(dur, 0.35) : dur) * 1000, p0: cam.position.clone(), p1: p1.clone(), l0: ctl.target.clone(), l1: l1.clone(), after };
-  ctx.flying = true; ctl.enabled = false;
+  ctx.flying = true; ctl.enabled = false; ctx.aim = l1.clone();          // engine.js keeps the view at this height until the visitor moves on
 }
 export function flyStep() {
   if (!ctx.flying) return;
@@ -26,19 +27,26 @@ export function flyStep() {
 }
 export function cancelFly() {
   if (!ctx.flying) return;
-  const { cam, ctl } = ctx; ctx.flying = false; ctl.enabled = true; fl = null;
+  const { cam, ctl } = ctx; ctx.flying = false; ctl.enabled = true; fl = null; ctx.aim = null;
   cam.getWorldDirection(v); const d = v.y < -0.05 ? clamp(-cam.position.y / v.y, 30, 4000) : 400;
   ctl.target.copy(cam.position).addScaledVector(v, d); if (ctl.target.y < 0) ctl.target.y = 0; ctl.update();
 }
-/** frame one building: keep the current compass bearing, come down to a three-quarter view */
-export function flyToPoint(x, y, z, size, dur = 2.2, after) {
-  const { cam } = ctx, l1 = new THREE.Vector3(x, y, z);
-  let hx = cam.position.x - x, hz = cam.position.z - z; const hl = Math.hypot(hx, hz);
-  if (hl < 1) { hx = 0.55; hz = 0.83; } else { hx /= hl; hz /= hl; }
-  const dist = Math.max(120, size * 3.4) * (ctx.fitScale ? ctx.fitScale() : 1);     // phones show the map in a smaller window: stand further back
-  flyTo(new THREE.Vector3(x + hx * dist * 0.80, y + dist * 0.60, z + hz * dist * 0.80), l1, dur, after);
+/** frame one building (top: height of its roof): come down to a three-quarter view, from the side the camera is on or the
+    nearest one to it where no other tower stands in the way */
+export function flyToPoint(x, z, top = 0, size = 60, dur = 2.2, after) {
+  const { cam } = ctx, tall = clamp((top - 30) / 90, 0, 1), y = top > 30 ? top * 0.42 : Math.min(top, 25) * 0.5, l1 = new THREE.Vector3(x, y, z);
+  const dist = Math.max(120, size * 3.4, top * 1.72) * (ctx.fitScale ? ctx.fitScale() : 1);     // phones show the map in a smaller window: stand further back
+  const out = dist * (0.80 + 0.10 * tall), up = dist * (0.60 - 0.18 * tall), a0 = Math.hypot(cam.position.x - x, cam.position.z - z) < 1 ? 0.98 : Math.atan2(cam.position.z - z, cam.position.x - x);
+  let best = a0, bs = 1e9;
+  for (const k of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6]) {
+    const a = a0 + k * Math.PI / 6, ux = Math.cos(a), uz = Math.sin(a); let s = 0;
+    for (let d = Math.max(20, size * 0.62); d < out; d += 10) { const r = roofAt(x + ux * d, z + uz * d), t = d / out; for (const h of [0.30, 0.85]) if (r > 4 + top * h + (y + up - top * h) * t) s++; }
+    if (roofAt(x + ux * out, z + uz * out) > y + up - 8) s += 60;
+    if (s < bs) { bs = s; best = a; if (!s) break; }
+  }
+  flyTo(new THREE.Vector3(x + Math.cos(best) * out, y + up, z + Math.sin(best) * out), l1, dur, after);
 }
-export function goHome() { flyTo(HOME, new THREE.Vector3(0, 0, 0), 1.6); }
+export function goHome() { flyTo(HOME, HOME_AT, 1.6); }
 export function zoomBy(f) {
   const { cam, ctl } = ctx; if (ctx.flying || ctx.touring) return;
   v.subVectors(cam.position, ctl.target); const d = clamp(v.length() * f, ctl.minDistance, ctl.maxDistance);
@@ -76,5 +84,5 @@ export function moveStep(dt) {
   mf.normalize(); mr.crossVectors(mf, UPV);
   mf.multiplyScalar(f * sp).add(mr.multiplyScalar(sd * sp)); mf.y += u * sp;
   cam.position.add(mf); ctl.target.add(mf);
-  if (ctl.target.y < 0) ctl.target.y = 0; if (cam.position.y < 2) cam.position.y = 2;
+  ctx.aim = null; if (ctl.target.y < 0) ctl.target.y = 0; if (cam.position.y < 2) cam.position.y = 2;
 }

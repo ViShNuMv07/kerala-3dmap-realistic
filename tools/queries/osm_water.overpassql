@@ -1,8 +1,7 @@
-[out:json][timeout:120];
+[out:json][timeout:180];
 (
-  way["natural"="coastline"](11.42,75.16,12.08,75.84);
-  relation["natural"="water"](11.66,75.40,11.84,75.60);
-  way["natural"="water"](11.66,75.40,11.84,75.60);
-  way["waterway"="river"](11.66,75.40,11.84,75.60);
+  way["natural"="coastline"](24.95,54.90,25.50,55.55);
+  relation["natural"="water"](25.12,55.18,25.29,55.38);
+  way["natural"="water"](25.12,55.18,25.29,55.38);
 );
-out tags geom qt;
+out geom qt;

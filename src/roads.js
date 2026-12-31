@@ -1,54 +1,55 @@
-// Roads with painted markings, footpaths, flyovers with ramps and pillars, railway tracks and platforms, street lamps.
-import { THREE, MAP, ctx, dec, TIER, clamp, rng } from './core.js';
-import { Earcut } from 'three/src/extras/Earcut.js';
+// Roads with painted lanes, pavements, flyovers with ramps and pillars, the metro viaduct, street lamps.
+import { THREE, ctx, TIER, rng, L_REFLECT, L_WATER, L_FAR } from './core.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { patch } from './atmo.js';
-import { ROADS, RAILS, roadGrid, ribbon, disc } from './geo.js';
+import { scatter } from './tiles.js';
+import { patch, surf } from './atmo.js';
+import { LAYER } from './textures.js';
+import { ROADS, METRO, DECK_Y, roadGrid, ribbon, disc } from './geo.js';
 import { buildingAt } from './buildings.js';
 
+const LW = 3.55;                    // width of a lane, as in geo.js
 export const LAMPS = [];           // [x, y, z] of every lamp head (used by the night lighting)
 export const SIDE_LIGHTS = [];     // dim lights along residential streets
 
 const V_PARS = 'attribute vec4 aRd;attribute float aLen;varying vec4 vRd;varying float vLen;';
 const V_MAIN = 'vRd=aRd;vLen=aLen;';
 const F_PARS = `varying vec4 vRd;varying float vLen;
+vec2 gS=vec2(0.0);float gR=0.92;
 float lineAt(float lat,float p,float w,float aa){return 1.0-smoothstep(w*0.5-aa,w*0.5+aa,abs(lat-p));}`;
 const F_COLOR = `{
  float s=vRd.x,d=vRd.y,cls=floor(vRd.z+0.5),hw=vRd.w,lat=s*hw;
  float cap=step(99.5,cls);cls=mod(cls,100.0);
- float aa=fwidth(lat)+0.0001,aad=fwidth(d);
- float cd=length(vWPos-cameraPosition),nearK=1.0-smoothstep(40.0,300.0,cd);
- vec3 c;
- if(cls>8.5&&cls<9.5){
-  c=vec3(0.20,0.18,0.155)*(0.8+0.4*vn(vWPos.xz*1.4));
-  float sl=step(fract(d/0.62),0.4)*step(abs(lat),1.3)*(1.0-smoothstep(0.15,0.5,aad));
-  c=mix(c,vec3(0.40,0.38,0.35),sl*0.8);
-  float rl=max(lineAt(lat,0.84,0.13,aa),lineAt(lat,-0.84,0.13,aa))*(1.0-smoothstep(0.5,1.6,aa));
-  c=mix(c,vec3(0.30,0.31,0.33),rl);
-  c=mix(c,vec3(0.25,0.22,0.19),smoothstep(0.75,1.0,abs(s))*0.6);
- }else if(cls>19.5){
-  c=vec3(0.44,0.42,0.39)*(0.88+0.24*vn(vWPos.xz*0.6));
-  vec2 pv=fract(vWPos.xz*2.0);c*=1.0-0.10*step(0.9,max(pv.x,pv.y))*nearK;
-  c*=1.0-0.28*smoothstep(0.80,1.0,abs(s));
- }else{
-  float minor=step(4.5,cls),tiny=step(5.5,cls),pathK=step(6.5,cls);
-  c=mix(vec3(0.075,0.077,0.082),vec3(0.105,0.102,0.098),minor);c=mix(c,vec3(0.15,0.145,0.135),tiny);
-  c=mix(c,cls>7.5?vec3(0.30,0.28,0.26):vec3(0.34,0.29,0.22),pathK);
-  c*=0.86+0.28*vn(vWPos.xz*0.35);
-  c*=0.94+0.12*vn(vec2(d*0.07,lat*1.6))*nearK;
+ float aa=fwidth(lat)+0.0001,aad=fwidth(d);vec2 p=vWPos.xz;
+ float cd=length(vWPos-cameraPosition),nearK=1.0-smoothstep(120.0,700.0,cd);
+ vec3 c;float r_=0.93;
+ if(cls==9.0){                              // the two tracks of the metro on their slab
+  c=vec3(0.30,0.285,0.26)*(0.9+0.2*vn(p*0.8));float sl=step(fract(d/0.7),0.35)*step(abs(lat),1.25)*(1.0-smoothstep(0.15,0.5,aad));c=mix(c,vec3(0.17,0.165,0.155),sl*0.7+0.2*step(abs(lat),1.25));
+  c=mix(c,vec3(0.42,0.42,0.43),max(lineAt(lat,0.72,0.12,aa),lineAt(lat,-0.72,0.12,aa))*(1.0-smoothstep(0.5,1.6,aa)));
+ }else if(cls==20.0||cls==8.0){             // paved: sand-coloured blocks
+  c=vec3(0.50,0.455,0.385)*(0.90+0.20*vn(p*0.3));
+  if(nearK>0.0){vec2 uv=p/3.0;c*=mix(vec3(1.0),texC(${LAYER.paving},uv),0.85*nearK);vec3 n=texN(${LAYER.paving},uv);gS=n.xy*nearK;r_=0.9*n.z;}
+  c*=1.0-0.20*smoothstep(0.86,1.0,abs(s))*step(19.5,cls);
+ }else if(cls==7.0){c=vec3(0.52,0.45,0.35)*(0.85+0.3*vn(p*0.5));if(nearK>0.0){c*=mix(vec3(1.0),texC(${LAYER.sand},p/3.0),0.8*nearK);}}
+ else{
+  float major=step(29.5,cls),serv=step(5.5,cls)*(1.0-major);
+  c=mix(vec3(0.145,0.141,0.135),vec3(0.126,0.124,0.122),major);c=mix(c,vec3(0.180,0.173,0.162),serv);
+  c*=0.88+0.24*vn(p*0.21);
+  if(nearK>0.0){float k2=smoothstep(0.3,0.7,vn(p*0.06));c*=mix(vec3(1.0),texC2(${LAYER.asphalt},p/3.4,k2),0.9*nearK);vec3 n=texN2(${LAYER.asphalt},p/3.4,k2);gS=n.xy*nearK;r_=0.92*n.z;}
   float endK=smoothstep(2.0,9.0,min(d,vLen-d))*(1.0-cap);
-  float edge=smoothstep(mix(0.72,0.5,minor),1.0,abs(s));
-  c=mix(c,vec3(0.30,0.275,0.23),edge*mix(0.45,0.7,minor)*mix(0.35,1.0,endK)*(1.0-cap));
-  float mk=0.0;float fade=(1.0-smoothstep(0.3,0.9,aa))*endK*(1.0-step(4.5,cls));
-  float dash=step(fract(d/9.0),0.38)*(1.0-smoothstep(1.5,4.5,aad))+0.38*smoothstep(1.5,4.5,aad);
-  if(cls<0.5){mk=max(lineAt(lat,0.13,0.11,aa),lineAt(lat,-0.13,0.11,aa));mk=max(mk,max(lineAt(lat,hw*0.5,0.11,aa),lineAt(lat,-hw*0.5,0.11,aa))*dash);}
-  else if(cls<1.5||(cls>2.5&&cls<3.5)){mk=lineAt(lat,0.0,0.11,aa)*dash;}
-  else if(cls<2.5){mk=lineAt(lat,0.0,0.12,aa)*dash;}
-  else{mk=lineAt(lat,0.0,0.10,aa)*dash*0.7;}
-  if(cls<3.5)mk=max(mk,max(lineAt(lat,hw-0.45,0.10,aa),lineAt(lat,-(hw-0.45),0.10,aa))*0.8);
-  c=mix(c,vec3(0.62,0.62,0.58),mk*fade*(0.65+0.35*vn(vWPos.xz*0.8)));
+  // sand drifting in from the verge
+  float edge=smoothstep(1.4,0.0,hw-abs(lat)+(vn(p*0.5)-0.5)*1.2);c=mix(c,vec3(0.44,0.36,0.25),edge*mix(0.42,0.22,major)*mix(0.35,1.0,endK)*(1.0-cap));
+  if(major>0.5){
+   float n=floor((cls-30.0)*0.5+0.01),two=mod(cls,2.0),x=(lat+n*${(LW / 2).toFixed(3)})/${LW.toFixed(2)},fade=(1.0-smoothstep(0.35,1.1,aa))*endK;
+   // polished wheel tracks, and an oily line down the middle of each lane
+   float lx=fract(x),in_=step(0.0,x)*step(x,n);c*=1.0-in_*nearK*(0.14*exp(-pow((abs(lx-0.5)-0.24)*9.0,2.0))+0.10*exp(-pow((lx-0.5)*9.0,2.0)));r_-=0.12*in_*exp(-pow((abs(lx-0.5)-0.24)*9.0,2.0))*nearK;
+   float dash=step(fract(d/12.0),0.33)*(1.0-smoothstep(2.0,6.0,aad))+0.33*smoothstep(2.0,6.0,aad),ix=floor(x+0.5),in2=step(0.5,ix)*step(ix,n-0.5);
+   float mid=two*step(abs(ix-n*0.5),0.1),mk=in2*(1.0-mid)*lineAt((x-ix)*${LW.toFixed(2)},0.0,0.15,aa)*dash;
+   mk=max(mk,mid*max(lineAt(lat,0.16,0.13,aa),lineAt(lat,-0.16,0.13,aa)));
+   float ed=lineAt(lat,n*${(LW / 2).toFixed(3)},0.16,aa),ed2=lineAt(lat,-n*${(LW / 2).toFixed(3)},0.16,aa),worn=0.62+0.38*vn(p*0.8);
+   c=mix(c,vec3(0.72,0.72,0.70),max(mk,two>0.5?0.0:ed2)*fade*worn);c=mix(c,vec3(0.74,0.53,0.08),max(ed,two>0.5?ed2:0.0)*fade*worn);
+  }else if(cls==5.0){float mk=lineAt(lat,0.0,0.11,aa)*step(fract(d/9.0),0.35)*(1.0-smoothstep(1.5,4.0,aad))*(1.0-smoothstep(0.3,0.8,aa))*endK*step(3.2,hw);c=mix(c,vec3(0.6),mk*0.6);}
  }
- diffuseColor.rgb=c;}`;
+ gR=r_;diffuseColor.rgb=c;}`;
 
 const acc = () => ({ pos: [], att: [], idx: [], len: [] });
 function finish(o, reveal, po, order) {
@@ -59,8 +60,8 @@ function finish(o, reveal, po, order) {
   g.setAttribute('aRd', new THREE.Float32BufferAttribute(o.att, 4));
   g.setAttribute('aLen', new THREE.Float32BufferAttribute(o.len, 1));
   g.setIndex(o.idx);
-  const m = new THREE.Mesh(g, patch(new THREE.MeshLambertMaterial({ polygonOffset: true, polygonOffsetFactor: -po, polygonOffsetUnits: -po }), { reveal, vPars: V_PARS, vMain: V_MAIN, fPars: F_PARS, fColor: F_COLOR }));
-  m.receiveShadow = true; m.matrixAutoUpdate = false; m.frustumCulled = false; m.renderOrder = order; ctx.scene.add(m); return m;
+  const m = new THREE.Mesh(g, patch(surf({ polygonOffset: true, polygonOffsetFactor: -po, polygonOffsetUnits: -po }), { reveal, noEnv: true, vPars: V_PARS, vMain: V_MAIN, fPars: F_PARS, fColor: F_COLOR, fRough: 'roughnessFactor=clamp(gR,0.4,1.0);', fNorm: 'gN=normalize(gN+vec3(gS.x,0.0,gS.y)*0.8);' }));
+  m.receiveShadow = true; m.matrixAutoUpdate = false; m.frustumCulled = false; m.renderOrder = order; m.layers.enable(L_REFLECT); ctx.scene.add(m); return m;
 }
 const polyLen = p => { let l = 0; for (let i = 2; i < p.length; i += 2) l += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); return l; };
 function addRibbon(o, p, hw, y, cls, ys) {
@@ -70,7 +71,7 @@ function addRibbon(o, p, hw, y, cls, ys) {
 function addDisc(o, x, z, hw, y, cls) { const n0 = o.pos.length / 3; disc(o, x, z, hw, y, cls + 100); for (let i = o.pos.length / 3 - n0; i > 0; i--) o.len.push(1); }
 
 /** offset a polyline sideways (positive = left of travel) */
-function offsetLine(p, off) {
+export function offsetLine(p, off) {
   const n = p.length / 2, o = new Float32Array(p.length);
   for (let i = 0; i < n; i++) {
     let ax = 0, az = 0, bx = 0, bz = 0; const x = p[i * 2], z = p[i * 2 + 1];
@@ -86,11 +87,11 @@ function offsetLine(p, off) {
 
 export function buildRoads() {
   const main = acc(), minor = acc(), paths = acc(), rail = acc(), walk = acc();
-  const cpos = [], ccol = [], cidx = [];          // concrete: flyover structure and platforms
+  const cpos = [], ccol = [], cidx = [];          // concrete: flyovers and the metro viaduct
   const quad = (a, b, c2, d, col) => { const k = cpos.length / 3; cpos.push(...a, ...b, ...c2, ...d); for (let i = 0; i < 4; i++) ccol.push(col[0], col[1], col[2]); cidx.push(k, k + 1, k + 2, k, k + 2, k + 3); };
-  const CON = [0.36, 0.35, 0.33], CON2 = [0.27, 0.26, 0.245], PLT = [0.42, 0.40, 0.37];
+  const CON = [0.50, 0.47, 0.42], CON2 = [0.40, 0.375, 0.335];
   const rnd = rng(4242), lampList = []; let alt = 1;
-  const lampStep = TIER === 2 ? 36 : TIER === 1 ? 48 : 70;
+  const lampStep = TIER >= 2 ? 34 : TIER === 1 ? 48 : 70;
 
   ROADS.forEach((r, i) => {
     const p = r.pts, n = p.length / 2, yj = (i % 12) * 0.003;
@@ -103,8 +104,7 @@ export function buildRoads() {
       if (r.k <= 5) { let d = rnd() * 40; for (let k = 1; k < n; k++) { const ax = p[k * 2 - 2], az = p[k * 2 - 1], bx = p[k * 2], bz = p[k * 2 + 1], L = Math.hypot(bx - ax, bz - az); while (d < L) { const t = d / L; SIDE_LIGHTS.push(ax + (bx - ax) * t, 5.5, az + (bz - az) * t); d += 46 + rnd() * 30; } d -= L; } }
       return;
     }
-    const link = !!(r.f & 8), round = !!(r.f & 32);
-    const cls = r.oneway || link ? (r.k <= 1 ? 1 : 3) : r.k <= 1 ? 0 : r.k === 2 ? 2 : 4;
+    const link = r.link, round = !!(r.f & 32), cls = 30 + Math.min(8, r.ln) * 2 + (r.oneway ? 0 : 1);
     addRibbon(main, p, r.hw, 0.11 + yj, cls, r.ys);
     if (!r.ys) { addDisc(main, p[0], p[1], r.hw, 0.108 + yj, cls); addDisc(main, p[n * 2 - 2], p[n * 2 - 1], r.hw, 0.108 + yj, cls); }
     // ---- flyover structure
@@ -133,9 +133,9 @@ export function buildRoads() {
     }
     if (link || round) return;
     // ---- footpaths on both sides, left out wherever a side street joins
-    for (const sd of r.oneway ? [1] : [1, -1]) {
-      const o = offsetLine(p, sd * (r.hw + 1.3)); let run = [];
-      const flush = () => { if (run.length >= 4) addRibbon(walk, new Float32Array(run), 1.1, 0.19, 20, null); run = []; };
+    for (const sd of r.oneway ? [-1] : [1, -1]) {
+      const o = offsetLine(p, sd * (r.hw + 1.9)); let run = [];
+      const flush = () => { if (run.length >= 4) addRibbon(walk, new Float32Array(run), 1.7, 0.19, 20, null); run = []; };
       for (let k = 0; k < n - 1; k++) {
         const ax = o[k * 2], az = o[k * 2 + 1], bx = o[k * 2 + 2], bz = o[k * 2 + 3], L = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(L / 7));
         for (let q = 0; q < m; q++) {
@@ -153,51 +153,47 @@ export function buildRoads() {
       const ax = p[k * 2], az = p[k * 2 + 1], dx = p[k * 2 + 2] - ax, dz = p[k * 2 + 3] - az, L = Math.hypot(dx, dz); if (!L) continue;
       const ux = dx / L, uz = dz / L, lx = uz, lz = -ux;
       while (d < L) {
-        const sd = r.oneway ? 1 : alt; alt = -alt;
+        alt = -alt; const sd = r.oneway && !(r.ln > 3 && alt > 0) ? -1 : alt;          // wide carriageways have lamps on both sides
         const off = (r.hw + 0.85) * sd, x = ax + ux * d + lx * off, z = az + uz * d + lz * off, tx = -lx * sd, tz = -lz * sd;
-        if (roadGrid.dist(x, z) > 0.5 && buildingAt(x, z) < 0) lampList.push([x, z, Math.atan2(-tz, tx), tx, tz]);
+        if (roadGrid.dist(x, z) > 0.5 && buildingAt(x, z) < 0) lampList.push([x, z, Math.atan2(-tz, tx), tx, tz, r.ln > 2 ? 1.35 : 1]);
         d += lampStep;
       }
       d -= L;
     }
   });
-  for (const r of RAILS) {
-    addRibbon(rail, r.pts, 1.9, 0.13, 9, null);
-    if (!(r.f & 1)) continue;                // railway bridge: plate girders along both sides, piers in the water
-    const n = r.pts.length / 2; let since = 6;
-    for (const s of [1, -1]) { const a = offsetLine(r.pts, s * 2.45), b = offsetLine(r.pts, s * 2.75); for (let k = 0; k < n - 1; k++) { const j = k + 1, p = (q, i, y) => [q[i * 2], y, q[i * 2 + 1]]; quad(p(b, k, -0.6), p(b, j, -0.6), p(b, j, 1.35), p(b, k, 1.35), CON2); quad(p(a, j, 0), p(a, k, 0), p(a, k, 1.35), p(a, j, 1.35), CON2); quad(p(b, k, 1.35), p(b, j, 1.35), p(a, j, 1.35), p(a, k, 1.35), CON); } }
+  // ---- the metro: a box girder on slender piers with two tracks
+  {
+    const { p, n, L } = METRO, Y = DECK_Y, sec = [[-4.7, 0.95], [-4.7, -0.55], [-2.3, -2.3], [2.3, -2.3], [4.7, -0.55], [4.7, 0.95], [4.45, 0.95], [4.45, 0], [-4.45, 0], [-4.45, 0.95]], ln = sec.map(q => offsetLine(p, -q[0])), m = sec.length;
+    for (let k = 0; k < n - 1; k++) for (let q = 0; q < m; q++) { const a = q, b = (q + 1) % m, P = (i, k) => [ln[i][k * 2], Y + sec[i][1], ln[i][k * 2 + 1]]; quad(P(a, k), P(b, k), P(b, k + 1), P(a, k + 1), q === 2 || q === 1 || q === 3 ? CON2 : CON); }
+    const ys = new Float32Array(n).fill(Y); for (const o of [2.05, -2.05]) addRibbon(rail, offsetLine(p, o), 1.75, 0.06, 9, ys);
+    const piers = []; let since = 20;
+    for (let k = 1; k < n - 1; k++) {
+      since += METRO.cum[k] - METRO.cum[k - 1]; if (since < 28) continue; const x = p[k * 2], z = p[k * 2 + 1]; if (roadGrid.dist(x, z) < 0.9 && since < 60) continue; since = 0;
+      piers.push([x, z, Math.atan2(-(p[k * 2 + 3] - p[k * 2 + 1]), p[k * 2 + 2] - p[k * 2])]);
+    }
+    const g = new THREE.LatheGeometry([[1.25, 0], [1.05, 0.4], [0.98, 5.2], [1.2, 6.4], [2.35, 8.3]].map(q => new THREE.Vector2(...q)), 16), im = new THREE.InstancedMesh(g, patch(surf({ color: 0xb9b0a2, side: THREE.DoubleSide }), { reveal: 'uRMain', fColor: 'diffuseColor.rgb*=0.88+0.24*vn(vWPos.xz*0.7+vWPos.y*0.5);' }), piers.length), o = new THREE.Object3D();
+    piers.forEach((q, i) => { o.position.set(q[0], 0, q[1]); o.rotation.set(0, q[2], 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
+    im.castShadow = im.receiveShadow = true; im.frustumCulled = false; im.matrixAutoUpdate = false; im.layers.enable(L_REFLECT); im.layers.enable(L_WATER); im.layers.enable(L_FAR); if (L > 0) ctx.scene.add(im);
   }
 
   finish(paths, 'uRMinor', 3, -6); finish(minor, 'uRMinor', 4, -5); finish(main, 'uRMain', 5, -4); finish(rail, 'uRMinor', 6, -3); finish(walk, 'uRMain', 7, -2);
 
-  // ---- platforms: raised slabs
-  for (const pl of MAP.plat) {
-    const r = dec(pl[1]); if (!pl[0] || r.length < 6) continue;
-    const n = r.length / 2, tr = Earcut.triangulate(r, [], 2), k = cpos.length / 3, H = 1.0;
-    for (let i = 0; i < n; i++) { cpos.push(r[i * 2], H, r[i * 2 + 1]); ccol.push(PLT[0], PLT[1], PLT[2]); }
-    if (tr.length) {
-      const a = tr[0], b = tr[1], d = tr[2], up = (r[b * 2 + 1] - r[a * 2 + 1]) * (r[d * 2] - r[a * 2]) - (r[b * 2] - r[a * 2]) * (r[d * 2 + 1] - r[a * 2 + 1]) > 0;
-      for (let i = 0; i < tr.length; i += 3) cidx.push(k + tr[i], k + tr[i + (up ? 1 : 2)], k + tr[i + (up ? 2 : 1)]);
-    }
-    let a2 = 0; for (let i = 0; i < n; i++) { const j = (i + 1) % n; a2 += r[i * 2] * r[j * 2 + 1] - r[j * 2] * r[i * 2 + 1]; }
-    for (let i = 0; i < n; i++) { const j = (i + 1) % n, A = [r[i * 2], 0, r[i * 2 + 1]], Bq = [r[j * 2], 0, r[j * 2 + 1]], C = [r[j * 2], H, r[j * 2 + 1]], D = [r[i * 2], H, r[i * 2 + 1]]; if (a2 > 0) quad(Bq, A, D, C, CON2); else quad(A, Bq, C, D, CON2); }
-  }
   if (cidx.length) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(cpos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(ccol, 3)); g.setIndex(cidx); g.computeVertexNormals();
-    const m = new THREE.Mesh(g, patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { reveal: 'uRMain', fColor: 'diffuseColor.rgb*=0.86+0.28*vn(vWPos.xz*0.5+vWPos.y);' }));
-    m.castShadow = true; m.receiveShadow = true; m.matrixAutoUpdate = false; m.frustumCulled = false; ctx.scene.add(m);
+    const m = new THREE.Mesh(g, patch(surf({ vertexColors: true, side: THREE.DoubleSide }), { reveal: 'uRMain', noEnv: true, fColor: `{diffuseColor.rgb*=0.86+0.28*vn(vWPos.xz*0.5+vWPos.y);float k=1.0-smoothstep(40.0,260.0,length(vWPos-cameraPosition));if(k>0.0)diffuseColor.rgb*=mix(vec3(1.0),texC(${LAYER.concrete},vec2(vWPos.x+vWPos.z,vWPos.y+vWPos.z*0.5)/3.5),0.7*k);}` }));
+    m.castShadow = true; m.receiveShadow = true; m.matrixAutoUpdate = false; m.frustumCulled = false; m.layers.enable(L_REFLECT); m.layers.enable(L_WATER); m.layers.enable(L_FAR); ctx.scene.add(m);
   }
 
   // ---- lamp posts
-  const cap = TIER === 2 ? 4200 : TIER === 1 ? 2800 : 1300, n = Math.min(cap, lampList.length);
+  const cap = TIER >= 2 ? 5200 : TIER === 1 ? 2800 : 1300, n = Math.min(cap, lampList.length);
   if (n) {
     const geo = mergeGeometries([
-      new THREE.CylinderGeometry(0.07, 0.12, 8, 6).translate(0, 4, 0),
+      new THREE.CylinderGeometry(0.07, 0.13, 8, TIER > 1 ? 8 : 5).translate(0, 4, 0),
       new THREE.BoxGeometry(2.0, 0.09, 0.09).translate(1.0, 7.95, 0),
       new THREE.BoxGeometry(0.72, 0.13, 0.32).translate(1.9, 7.87, 0),
     ]);
-    const im = new THREE.InstancedMesh(geo, patch(new THREE.MeshLambertMaterial({ color: 0x5a5f66 }), { reveal: 'uRMain' }), n), o = new THREE.Object3D();
-    for (let i = 0; i < n; i++) { const l = lampList[i]; o.position.set(l[0], 0, l[1]); o.rotation.set(0, l[2], 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); LAMPS.push(l[0] + l[3] * 1.9, 7.78, l[1] + l[4] * 1.9); }
-    im.instanceMatrix.needsUpdate = true; im.frustumCulled = false; im.castShadow = TIER === 2; ctx.scene.add(im);
+    const im = new THREE.InstancedMesh(geo, patch(surf({ color: 0x8b8f94, roughness: 0.5 }), { reveal: 'uRMain' }), n), o = new THREE.Object3D();
+    for (let i = 0; i < n; i++) { const l = lampList[i]; o.position.set(l[0], 0, l[1]); o.rotation.set(0, l[2], 0); o.scale.setScalar(l[5]); o.updateMatrix(); im.setMatrixAt(i, o.matrix); LAMPS.push(l[0] + l[3] * 1.9 * l[5], 7.78 * l[5], l[1] + l[4] * 1.9 * l[5]); }
+    im.castShadow = TIER >= 2; scatter(im, 420, 1150);
   }
 }

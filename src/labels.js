@@ -3,8 +3,8 @@
 // pass keeps them from piling up.
 import { THREE, $, STATE, MAP, ctx, P, nameOf, esc, on } from './core.js';
 import { ROADS } from './geo.js';
-import { AREAS } from './ground.js';
-import { B, buildingAt } from './buildings.js';
+import { AREAS, wetAt } from './ground.js';
+import { roofAt, rayHit } from './buildings.js';
 import { glyph } from './icons.js';
 import { flyToPoint } from './camera.js';
 import { isPhone, setPanel } from './ui.js';
@@ -30,7 +30,7 @@ function autoLabels() {
   }
   // neighbourhoods, and the sea
   for (const [nm, x, z, pri] of MAP.pl) AUTO.push({ kind: 'area', name: nameOf(nm), x, z, y: 14, pri: pri + 8, far: 4200 });
-  for (const [x, z] of [[-1980, -760], [-900, 1500], [500, 2900]]) AUTO.push({ kind: 'sea', name: 'Arabian Sea', x, z, y: 0, pri: 95, far: 9000 });       // one of them at a time
+  for (const [x, z] of [[-3560, -3000], [-2650, -4350], [-4500, -1500]]) if (wetAt(x, z) === 1) AUTO.push({ kind: 'sea', name: 'Arabian Gulf', x, z, y: 0, pri: 95, far: 9000 });       // one of them at a time
   // parks and grounds
   const seen = new Set();
   for (const a of AREAS) {
@@ -51,9 +51,9 @@ export function buildLabels() {
   const add = o => {
     const plain = o.kind === 'street' || o.kind === 'area' || o.kind === 'sea', el = document.createElement(plain ? 'div' : 'button'); el.className = 'lbl ' + (plain ? o.kind : 'place') + (o.own ? ' own' : '');
     if (plain) el.textContent = o.name;
-    else { el.type = 'button'; el.tabIndex = -1; el.innerHTML = '<i class="pg ' + (o.cat || 'place') + '">' + glyph(o.cat || 'place') + '</i><span>' + esc(o.name) + '</span>'; el.onclick = () => { flyToPoint(o.x, 0, o.z, 70, 1.8); if (isPhone()) setPanel(false); }; }
+    else { el.type = 'button'; el.tabIndex = -1; el.innerHTML = '<i class="pg ' + (o.cat || 'place') + '">' + glyph(o.cat || 'place') + '</i><span>' + esc(o.name) + '</span>'; el.onclick = () => { flyToPoint(o.x, o.z, roofAt(o.x, o.z), 70, 1.8); if (isPhone()) setPanel(false); }; }
     box.appendChild(el); o.el = el; o.vis = false; o.w = o.kind === 'sea' ? 190 : o.kind === 'area' ? o.name.length * 10.5 : Math.min(230, o.name.length * 6.6 + (o.kind === 'street' ? 8 : 30)); o.h = 20;
-    if (!plain && !o.y) { const bi = buildingAt(o.x, o.z); o.y = (bi < 0 ? 0 : B[bi].h) + 9; }
+    if (!plain && !o.y) o.y = roofAt(o.x, o.z) + 9;
     LB.push(o);
   };
   for (const c of STATE.labels || []) {
@@ -85,6 +85,15 @@ export function buildLabels() {
 
 const v = new THREE.Vector3(), v2 = new THREE.Vector3();
 const used = [], UI = ['panel', 'brand', 'actions', 'tools', 'timebar', 'cntbox'];
+// A name behind a tower stays off the picture. The line of sight is tested again once the view has moved a little, a few
+// names at a time, those that matter most first.
+let tests = 0;
+function hidden(b) {
+  const c = ctx.cam.position, d = b.d; if ((b.kind === 'area' || b.kind === 'sea') && c.y - b.y > d * 0.2) return false;       // names of whole areas lie over the roofs when seen from above
+  if (b.o && Math.abs(c.x - b.o[0]) + Math.abs(c.y - b.o[1]) + Math.abs(c.z - b.o[2]) < 0.5 + d * 0.012) return b.occ;
+  if (tests <= 0) return b.occ !== false;
+  tests--; b.o = [c.x, c.y, c.z]; return b.occ = !!rayHit(c.x, c.y, c.z, (b.x - c.x) / d, (b.y - c.y) / d, (b.z - c.z) / d, d - 12);
+}
 function clash(x, y, w, h) { for (const u of used) if (Math.abs(u[0] - x) < (u[2] + w) / 2 + 6 && Math.abs(u[1] - y) < (u[3] + h) / 2 + 4) return true; used.push([x, y, w, h]); return false; }
 export function labelStep() {
   if (!LB.length) return;
@@ -94,16 +103,17 @@ export function labelStep() {
   if (decide) {
     used.length = 0; for (const id of UI) { const e = $(id); if (!e) continue; const r = e.getBoundingClientRect(); if (r.width > 0 && r.height > 0) used.push([r.left + r.width / 2, r.top + r.height / 2, r.width, r.height]); }
     for (const e of $('tags').children) { if (!e._on) continue; const r = e.getBoundingClientRect(); used.push([r.left + r.width / 2, r.top + r.height / 2 + 6, r.width, r.height + 12]); }     // price tags come first: names step aside
+    const said = new Set(); tests = 40;
     let nP = 0, nS = 0, nA = 0, nSea = 0; const maxA = isPhone() ? 4 : 9, maxP = isPhone() ? 14 : 30, maxS = isPhone() ? 10 : 22, camH = cp.y;
     for (const b of LB) {
       let want = false;
       if (live) {
         const d = Math.hypot(b.x - cp.x, b.y - cp.y, b.z - cp.z); b.d = d;
-        if (b.kind === 'street' ? d < (b.own ? 1600 : 950) && nS < maxS && camH < 900 : b.kind === 'area' ? d < b.far && d > 260 && camH > 90 && nA < maxA : b.kind === 'sea' ? !nSea && d < b.far && camH > 60 : d < b.far && nP < maxP) {
+        if (b.kind === 'street' ? d < (b.own ? 1600 : 950) && nS < maxS && camH < 900 : b.kind === 'area' ? d < b.far && d > 260 && camH > 90 && nA < maxA : b.kind === 'sea' ? !nSea && d < b.far && camH > 60 : d < b.far && nP < maxP && !said.has(b.name)) {
           v.set(b.x, b.y, b.z).project(cam);
           if (v.z < 1 && Math.abs(v.x) < 0.98 && Math.abs(v.y) < 0.96) {
             const sx = (v.x * 0.5 + 0.5) * W, sy = (-v.y * 0.5 + 0.5) * H;
-            if (sx - b.w / 2 > 4 && sx + b.w / 2 < W - 4 && !clash(sx, sy, b.w, b.kind === 'street' ? 26 : b.h)) { want = true; if (b.kind === 'street') nS++; else if (b.kind === 'area') nA++; else if (b.kind === 'sea') nSea++; else nP++; }
+            if (sx - b.w / 2 > 4 && sx + b.w / 2 < W - 4 && !hidden(b) && !clash(sx, sy, b.w, b.kind === 'street' ? 26 : b.h)) { want = true; if (b.kind !== 'street') said.add(b.name); if (b.kind === 'street') nS++; else if (b.kind === 'area') nA++; else if (b.kind === 'sea') nSea++; else nP++; }
           }
         }
       }

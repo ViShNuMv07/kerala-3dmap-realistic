@@ -10,7 +10,7 @@ const HTML = `
 <div id="hud">
  <button id="brand" class="glass" type="button" title="Back to the full view">
   <span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32" width="30" height="30"><rect width="32" height="32" rx="9" fill="var(--accent)"/><path d="M8 23V13.5l5-2.500V23M13 23V9l6-2.500V23M19 23v-9l5 2v7M6.500 23h19" fill="none" stroke="var(--accent-ink)" stroke-width="1.900" stroke-linejoin="round" stroke-linecap="round"/></svg></span>
-  <span class="bt"><b id="brandname"></b><small>Thalassery, Kerala in 3D</small></span>
+  <span class="bt"><b id="brandname"></b><small>Downtown Dubai in 3D</small></span>
  </button>
 
  <nav id="actions" class="glass" aria-label="Map actions">
@@ -25,7 +25,7 @@ const HTML = `
   <button id="viewas" type="button" class="mi adm">${icon('eye')}<span>View as customer</span></button>
   <label class="mi"><input type="checkbox" id="optlabels" checked><span>Place and street names</span></label>
   <label class="mi"><input type="checkbox" id="opttraffic" checked><span>Traffic</span></label>
-  <label class="mi sel"><span>Graphics</span><select id="optgfx"><option value="auto">Auto</option><option value="2">High</option><option value="1">Balanced</option><option value="0">Fast</option></select></label>
+  <label class="mi sel"><span>Graphics</span><select id="optgfx"><option value="auto">Auto</option><option value="3">Ultra</option><option value="2">High</option><option value="1">Balanced</option><option value="0">Fast</option></select></label>
   <p class="hint">Drag to move, right-drag or two fingers to turn, scroll or pinch to zoom. Keys: W A S D to fly, Q / E down and up, Shift is faster.</p>
  </div>
 
@@ -48,27 +48,27 @@ const HTML = `
    <section id="detail" hidden></section>
    <section id="tab-manage" class="admp" hidden>
     <h3 id="fhead">Add a listing</h3>
-    <label class="fl">Address<input id="fa" placeholder="House number, street, area"></label>
+    <label class="fl">Address<input id="fa" placeholder="Unit, building, street, area"></label>
     <div class="grid2">
-     <label class="fl">Price<input id="fp" placeholder="85 L or 1.2 Cr"></label>
-     <label class="fl">Type<select id="fty"><option value="">Not set</option><option>House</option><option>Apartment</option><option>Villa</option><option>Plot</option><option>Shop</option><option>Office</option><option>Commercial</option></select></label>
+     <label class="fl">Price (AED)<input id="fp" placeholder="1.25M or 850K"></label>
+     <label class="fl">Type<select id="fty"><option value="">Not set</option><option>Apartment</option><option>Penthouse</option><option>Villa</option><option>Townhouse</option><option>Plot</option><option>Shop</option><option>Office</option><option>Commercial</option></select></label>
      <label class="fl">Bedrooms<input id="fb" type="number" min="0" inputmode="numeric" placeholder="0"></label>
      <label class="fl">Bathrooms<input id="fba" type="number" min="0" inputmode="numeric" placeholder="0"></label>
      <label class="fl">Area (sq ft)<input id="far" type="number" min="0" inputmode="numeric" placeholder="1450"></label>
     </div>
-    <label class="fl">One line about it<input id="ft" placeholder="Corner plot, park facing, ready to move"></label>
+    <label class="fl">One line about it<input id="ft" placeholder="High floor, lake view, vacant on transfer"></label>
     <div class="fl">Photos (up to 6)<input id="fph" type="file" accept="image/*" multiple><div id="fphl"></div></div>
     <div class="btns"><button id="fplace" type="button" class="btn pri">Add, then click its building</button><button id="fcancel" type="button" class="btn" hidden>Cancel</button></div>
     <h3>Paste a list</h3>
     <p class="m">One per line: address | price | beds | note | lat,lon</p>
-    <textarea id="fbulk" rows="4" placeholder="12 Logans Road | 1.2 Cr | 3 | Near the fort | 11.7484,75.4928"></textarea>
+    <textarea id="fbulk" rows="4" placeholder="Unit 1204, Boulevard Plaza | 2.4M | 2 | Lake view | 25.1994,55.2716"></textarea>
     <div class="btns"><button id="fimp" type="button" class="btn">Import</button><button id="fclr" type="button" class="btn danger">Clear all listings</button></div>
    </section>
    <section id="tab-labels" class="admp" hidden>
     <h3>Map labels</h3>
     <p class="m">Road names, parks and well-known places come from the map data. Add your own streets or popular places here.</p>
     <div id="lbllist"></div>
-    <label class="fl">Name<input id="ln" placeholder="Main market"></label>
+    <label class="fl">Name<input id="ln" placeholder="Our office"></label>
     <label class="fl">Kind<select id="lt"><option value="place">Popular place</option><option value="street">Street / road</option></select></label>
     <div class="btns"><button id="lplace" type="button" class="btn pri">Add, then click the map</button></div>
    </section>
@@ -78,7 +78,7 @@ const HTML = `
     <label class="fl">Site name<input id="sb"></label>
     <label class="fl">Welcome title (intro screen)<input id="si"></label>
     <label class="ck"><input type="checkbox" id="sion"><span>Play the intro for visitors</span></label>
-    <label class="fl">WhatsApp number with country code, digits only<input id="sw" inputmode="numeric" placeholder="919876543210"></label>
+    <label class="fl">WhatsApp number with country code, digits only<input id="sw" inputmode="numeric" placeholder="971501234567"></label>
     <label class="ck"><input type="checkbox" id="sp"><span>Show popular places</span></label>
     <label class="ck"><input type="checkbox" id="ss"><span>Show street names</span></label>
     <label class="ck"><input type="checkbox" id="spo"><span>Show hospitals, schools, stations and other landmarks</span></label>
@@ -121,7 +121,7 @@ const HTML = `
  <a id="credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">Map data © OpenStreetMap contributors</a>
 </div>
 <div id="labels" aria-hidden="true"></div><div id="tags"></div>
-<div id="intro"><div id="itl"></div><div id="isub">Thalassery, Kerala</div></div><div id="iwash"></div><button id="iskip" type="button">Skip intro ${icon('back', 'flip')}</button>
+<div id="intro"><div id="itl"></div><div id="isub">Downtown Dubai, UAE</div></div><div id="iwash"></div><button id="iskip" type="button">Skip intro ${icon('back', 'flip')}</button>
 <div id="gate" role="dialog" aria-modal="true" aria-labelledby="gt"><form class="gbox glass" id="gform" autocomplete="off"><h2 id="gt">Admin</h2><p class="m" id="gm"></p><input id="gp" type="password" placeholder="Password" autocomplete="current-password" aria-label="Password"><input id="gp2" type="password" placeholder="Repeat password" autocomplete="new-password" aria-label="Repeat password" hidden><p id="ge" role="alert"></p><div class="btns"><button class="btn pri" id="gok" type="submit">Unlock</button><button class="btn" id="gcancel" type="button">Cancel</button></div></form></div>
 <div id="lost" role="alertdialog" aria-modal="true" aria-labelledby="lt"><div class="gbox glass"><h2 id="lt">The 3D view was paused</h2><p class="m">Your device put the map to sleep to free memory. Reload to carry on.</p><div class="btns"><button class="btn pri" id="lgo" type="button">Reload the map</button><button class="btn" id="llater" type="button">Not now</button></div></div></div>`;
 
@@ -169,7 +169,7 @@ function popover(btn, pop) {
 const pops = [];
 export function closePops() { for (const f of pops) f(); }
 
-export function applyBrand() { const n = STATE.brand || 'Thalassery properties'; $('brandname').textContent = n; document.title = n; }
+export function applyBrand() { const n = STATE.brand || 'Dubai properties'; $('brandname').textContent = n; document.title = n; }
 
 export function initUI() {
   document.body.insertAdjacentHTML('beforeend', HTML);
@@ -205,8 +205,8 @@ export function initUI() {
   $('optlabels').onchange = e => { ctx.labelsOn = e.target.checked; emit('labels'); };
   $('opttraffic').onchange = e => { ctx.trafficOn = e.target.checked; };
   let pref = null; try { pref = localStorage.getItem('gfx'); } catch (e) { /* private mode */ }
-  const gf = $('optgfx'); gf.value = pref != null && /^[012]$/.test(pref) ? pref : 'auto';
-  if (!TIER_CHOSEN) gf.options[0].textContent = 'Auto (' + ['Fast', 'Balanced', 'High'][TIER] + ')';
+  const gf = $('optgfx'); gf.value = pref != null && /^[0123]$/.test(pref) ? pref : 'auto';
+  if (!TIER_CHOSEN) gf.options[0].textContent = 'Auto (' + ['Fast', 'Balanced', 'High', 'Ultra'][TIER] + ')';
   // the map could not keep up even at its lowest resolution: start one level lower from the next visit on, and offer it now
   on('slow', () => {
     if (TIER === 0 || TIER_CHOSEN || isAdmin()) return;
@@ -242,7 +242,7 @@ export function initUI() {
   };
   on('tod', syncStatic); on('todtick', syncTime); syncStatic();
   // building counter
-  on('count', n => { $('cnt').textContent = n.toLocaleString('en-IN'); });
+  on('count', n => { $('cnt').textContent = n.toLocaleString('en-US'); });
   on('build', s => { document.body.classList.toggle('building', s === 'run'); });
   setInterval(() => { $('needle').style.transform = 'rotate(' + bearing().toFixed(1) + 'deg)'; $('tplanl').textContent = isPlan() ? '3D' : '2D'; }, 120);
 }

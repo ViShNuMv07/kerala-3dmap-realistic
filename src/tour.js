@@ -1,8 +1,8 @@
-// The guided flight (high over the town, down and along a street near the fort, out over the sea and round the fort with
-// its lighthouse, up for a last wide view) and the video recorder that saves what is on screen, captions and labels included.
+// The guided flight (high over Downtown, round the Burj Khalifa, low over the lake with its fountain, close past the tower,
+// along Sheikh Zayed Road to the Museum of the Future, up for a last wide view) and the video recorder that saves what is on
+// screen, captions and labels included.
 import { THREE, $, MAP, ctx, dec, nameOf, clamp, sm, on } from './core.js';
-import { buildingAt, roofAt } from './buildings.js';
-import { LIGHT } from './landmarks.js';
+import { roofAt } from './buildings.js';
 import { getRoutes } from './traffic.js';
 import { setPx } from './engine.js';
 import { finishBuild } from './anim.js';
@@ -12,8 +12,8 @@ import { icon } from './icons.js';
 import { labelRects } from './labels.js';
 import { tagRects, cancelPick } from './listings.js';
 
-const TOUR_T = 28, HZ = 60, BASE_FOV = 42, RAD = Math.PI / 180;
-const FORT = (() => { const r = dec(MAP.lm.fort), c = [0, 0]; for (let i = 0; i < r.length; i++) c[i & 1] += r[i] * 2 / r.length; return c; })();      // the middle of the fort
+const TOUR_T = 52, HZ = 60, BASE_FOV = 42, RAD = Math.PI / 180;
+const MUSEUM = (() => { const r = dec(MAP.lm.museum), c = [0, 0]; for (let i = 0; i < r.length; i++) c[i & 1] += r[i] * 2 / r.length; return c; })();      // the middle of the Museum of the Future
 let CAPS = [];
 let path = null, t0 = 0, from = null, capNow = '', capA = 0;
 
@@ -23,47 +23,19 @@ function capAt(t) {
   return [CAPS[i][1], Math.max(0, Math.min(1, (t - a) / 0.6) * Math.min(1, (b - t) / 0.5))];
 }
 
-/** how far can a camera travel from (x,z) along (dx,dz) before it would enter a building? */
-function freeRun(x, z, dx, dz, max) {
-  for (let d = 0; d <= max; d += 4) {
-    const px = x + dx * d, pz = z + dz * d;
-    if (buildingAt(px, pz) >= 0 || buildingAt(px - dz * 3.5, pz + dx * 3.5) >= 0 || buildingAt(px + dz * 3.5, pz - dx * 3.5) >= 0) return d;
-  }
-  return max;
-}
-/** a straight stretch of a main road close to the fort, to drive down; best one that leads toward the sea */
-function findStreet() {
-  let best = null, bs = -1e9; const tl = Math.hypot(...FORT) || 1, tx = FORT[0] / tl, tz = FORT[1] / tl;
+/** the lanes of Sheikh Zayed Road that lead north-east past the towers: at(d, y) is the point d metres along, counted from the
+    interchange at the Financial Centre; dM = how far along the Museum of the Future stands */
+function highway() {
+  const A = [-250, -985]; let best = null, bl = 0;
   for (const R of getRoutes()) {
-    const p = R.p, n = R.n;
-    for (let i = 0; i < n - 1; i++) {
-      const x = p[i * 2], z = p[i * 2 + 1], dc = Math.hypot(x - FORT[0], z - FORT[1]);
-      if (dc > 700 || R.y[i] > 0.5) continue;
-      for (const dir of [1, -1]) {
-        // heading over the next 45 m, then how long the road stays on that line
-        let j = i, len = 0, ok = true;
-        while (len < 45) { const k = j + dir; if (k < 0 || k >= n) { ok = false; break; } len += Math.hypot(p[k * 2] - p[j * 2], p[k * 2 + 1] - p[j * 2 + 1]); j = k; }
-        if (!ok) continue;
-        let dx = p[j * 2] - x, dz = p[j * 2 + 1] - z; const dl = Math.hypot(dx, dz); if (dl < 20) continue; dx /= dl; dz /= dl;
-        let straight = dl, k = j, flat = true;
-        for (;;) {
-          const m = k + dir; if (m < 0 || m >= n) break;
-          const rx = p[m * 2] - x, rz = p[m * 2 + 1] - z, along = rx * dx + rz * dz, lat = Math.abs(rx * dz - rz * dx);
-          if (lat > 4.5 || along < straight) break;
-          if (R.y[m] > 0.5) { flat = false; break; }
-          straight = along; k = m;
-        }
-        if (straight < 110) continue;
-        const F = Math.min(straight, freeRun(x, z, dx, dz, 420)), Bk = freeRun(x, z, -dx, -dz, 160);
-        if (F < 110) continue;
-        const s = Math.min(F, 300) + Math.min(Bk, 120) * 0.6 - dc * 0.45 + (flat ? 0 : -40) + Math.min(R.hw[i], 9) * 6 + (dx * tx + dz * tz) * 40;
-        if (s <= bs) continue; bs = s;
-        const votes = new Map(); for (let q = Math.min(i, k); q <= Math.max(i, k); q++) votes.set(R.nm[q], (votes.get(R.nm[q]) || 0) + 1);
-        best = { ox: x, oz: z, dx, dz, F, B: Bk, name: nameOf([...votes].sort((a, b) => b[1] - a[1])[0][0]) };
-      }
-    }
+    let l = 0; for (let i = 1; i < R.n; i++) { const x = R.p[i * 2], z = R.p[i * 2 + 1], dx = x - R.p[i * 2 - 2], dz = z - R.p[i * 2 - 1]; if (dx > 0 && dz < 0 && x > A[0] && x < MUSEUM[0] && z < A[1] && z > MUSEUM[1] - 200 && nameOf(R.nm[i]) === 'Sheikh Zayed Road') l += Math.hypot(dx, dz); }
+    if (l > bl) { bl = l; best = R; }
   }
-  return best || { ox: 0, oz: 0, dx: tx, dz: tz, F: 60, B: 20, name: '' };
+  const P = best && bl > 900 ? Array.from(best.p.subarray ? best.p.subarray(0, best.n * 2) : best.p.slice(0, best.n * 2)) : [-250, -985, -27, -1365, 304, -1895, 588, -2352, 1036, -3068], n = P.length / 2, D = [0];
+  for (let i = 1; i < n; i++) D.push(D[i - 1] + Math.hypot(P[i * 2] - P[i * 2 - 2], P[i * 2 + 1] - P[i * 2 - 1]));
+  const near = ([x, z]) => { let b = 1e9, d = 0; for (let i = 1; i < n; i++) { const ax = P[i * 2 - 2], az = P[i * 2 - 1], ex = P[i * 2] - ax, ez = P[i * 2 + 1] - az, t = clamp(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1), 0, 1), q = Math.hypot(x - ax - ex * t, z - az - ez * t); if (q < b) { b = q; d = D[i - 1] + (D[i] - D[i - 1]) * t; } } return d; };
+  const d0 = near(A), dM = near(MUSEUM) - d0;
+  return { dM, found: bl > 900, at: (d, y) => { const q = clamp(d + d0, 0, D[n - 1]); let i = 1; while (i < n - 1 && D[i] < q) i++; const t = (q - D[i - 1]) / (D[i] - D[i - 1] || 1); return [P[i * 2 - 2] + (P[i * 2] - P[i * 2 - 2]) * t, y, P[i * 2 - 1] + (P[i * 2 + 1] - P[i * 2 - 1]) * t]; } };
 }
 
 function box(a, n, w) {              // moving average over w samples, three numbers per sample
@@ -75,16 +47,16 @@ function box(a, n, w) {              // moving average over w samples, three num
   return o;
 }
 function buildTour() {
-  const S = findStreet(), { ox, oz, dx, dz } = S, Ls = clamp(S.F - 28, 60, 205), [fx, fz] = FORT;
-  const at = (d, y) => [ox + dx * d, y, oz + dz * d], lamp = LIGHT ? [LIGHT[0], LIGHT[1] - 8, LIGHT[2]] : [fx, 12, fz];
-  /** a point on a circle round the fort: bearing in degrees (180 = due west, over the sea), distance, height */
-  const round = (a, r, y) => [fx + Math.cos(a * RAD) * r, y, fz + Math.sin(a * RAD) * r];
-  const K = [[0, [760, 700, 1000], [0, 20, 0]], [3.4, [330, 560, 700], [-260, 10, 20]],
-    [7.8, at(-270, 140), at(20, 8)], [9.8, at(-100, 38), at(40, 6)], [11.0, at(-22, 9), at(62, 5)], [11.9, at(12, 3.7), at(88, 5)],
-    [15.4, at(Ls * 0.84, 3.7), at(Ls * 0.84 + 80, 6)], [16.8, at(Ls + 50, 34), at(Ls + 160, 8)], [18.2, round(228, 400, 66), lamp],
-    [20.0, round(212, 315, 62), lamp], [22.0, round(178, 262, 60), lamp], [23.8, round(144, 330, 96), [fx + 30, 8, fz]],
-    [25.6, round(126, 600, 230), [fx + 170, 10, fz - 40]], [28, round(118, 1020, 480), [-150, 0, -60]]];
-  CAPS = [[0, 'High above Thalassery'], [3.6, 'Over the old town'], [10.4, S.name ? 'Down ' + S.name : 'Down the street'], [17.0, 'Thalassery Fort and its lighthouse'], [24.6, 'Rising for a last wide view']];
+  const R = highway(), { at, dM } = R, M = [MUSEUM[0], 38, MUSEUM[1]], O = [0, 0];
+  /** a point on a circle: bearing in degrees (0 = east, 90 = south), distance, height */
+  const round = (c, a, r, y) => [c[0] + Math.cos(a * RAD) * r, y, c[1] + Math.sin(a * RAD) * r];
+  const K = [[0, [900, 760, 2480], [0, 220, 0]], [5, [620, 640, 1180], [0, 430, 0]],
+    [8, round(O, 50, 560, 600), [0, 500, 0]], [11, round(O, 12, 455, 465), [0, 430, 0]], [13.8, round(O, -20, 420, 260), [10, 240, 40]],
+    [16.4, [345, 112, -30], [120, 40, 190]], [18.6, [300, 54, 205], [70, 40, 185]], [20.6, [165, 50, 360], [50, 60, 180]], [22.8, [44, 14, 412], [30, 150, 120]], [25, [-4, 14, 365], [0, 280, 40]],
+    [27.2, [-118, 70, 205], [-30, 300, -40]], [29.4, [-135, 165, -120], [-130, 90, -600]], [31.4, [-205, 150, -600], at(150, 20)],
+    [33.4, at(60, 46), at(330, 22)], [35.2, at(230, 25), at(480, 24)], [41.4, at(dM - 190, 24), at(dM + 20, 30)], [43.4, at(dM - 30, 30), M], [45.6, at(dM + 95, 42), M],
+    [47.6, at(dM + 270, 120), M], [49.6, at(dM + 560, 300), [520, 70, -2000]], [TOUR_T, [1080, 540, -3230], [200, 130, -900]]];
+  CAPS = [[0, 'High above Downtown Dubai'], [6, 'Round the Burj Khalifa'], [15, 'Burj Lake and the Dubai Fountain'], [26.6, 'Close past the tower'], [32.4, 'Along Sheikh Zayed Road'], [42.0, 'The Museum of the Future'], [47.8, 'Rising for a last wide view']];
   const n = TOUR_T * HZ + 1; let pos = new Float32Array(n * 3), look = new Float32Array(n * 3);
   for (let i = 0, s = 0; i < n; i++) {
     const t = i / HZ; while (s < K.length - 2 && K[s + 1][0] <= t) s++;
@@ -92,11 +64,15 @@ function buildTour() {
     for (let c = 0; c < 3; c++) { pos[i * 3 + c] = a[1][c] + (b[1][c] - a[1][c]) * u; look[i * 3 + c] = a[2][c] + (b[2][c] - a[2][c]) * u; }
   }
   for (let r = 0; r < 3; r++) { pos = box(pos, n, 120); look = box(look, n, 180); }
-  // never fly through a roof
-  let fixed = false;
-  for (let i = 0; i < n; i++) { const y = pos[i * 3 + 1]; if (y < 45) { const r = roofAt(pos[i * 3], pos[i * 3 + 2]); if (r > 0 && y < r + 6) { pos[i * 3 + 1] = r + 6; fixed = true; } } }
+  // never fly through a roof or brush past a wall
+  let fixed = 0;
+  for (let i = 0; i < n; i++) {
+    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], w = y < 14 ? 3 : 14; if (y > 700) continue; let r = roofAt(x, z);
+    for (let q = 0; q < 6; q++) r = Math.max(r, roofAt(x + Math.cos(q * 1.0472) * w, z + Math.sin(q * 1.0472) * w));
+    if (r > 0 && y < r + 6) { pos[i * 3 + 1] = r + 6; fixed++; }
+  }
   if (fixed) { const y = new Float32Array(n * 3); for (let i = 0; i < n; i++) y[i * 3 + 1] = pos[i * 3 + 1]; let ys = box(y, n, 60); ys = box(ys, n, 60); for (let i = 0; i < n; i++) pos[i * 3 + 1] = Math.max(pos[i * 3 + 1], ys[i * 3 + 1]); }
-  return { pos, look, n };
+  return { pos, look, n, fixed, road: R.found };
 }
 
 const pv = new THREE.Vector3(), lv = new THREE.Vector3(), fwd = new THREE.Vector3();
@@ -118,7 +94,7 @@ export function endTour(done) {
   const { cam, ctl } = ctx; ctx.touring = false; document.body.classList.remove('touring');
   cam.fov = BASE_FOV; cam.updateProjectionMatrix(); setPx();
   cam.getWorldDirection(fwd);
-  const d = fwd.y < -0.05 ? clamp(-cam.position.y / fwd.y, 30, 4000) : 400;
+  const d = fwd.y < -0.05 ? clamp(-cam.position.y / fwd.y, 30, 4000) : 400; ctx.aim = null;
   ctl.target.copy(cam.position).addScaledVector(fwd, d); if (ctl.target.y < 0) ctl.target.y = 0;
   ctl.enabled = true; ctl.update(); ctx.shadowDirty = true;
   capA = 0; $('cap').classList.remove('show');
@@ -126,7 +102,8 @@ export function endTour(done) {
   syncOffset();
 }
 /** jump to a moment of the tour (used when checking the camera path) */
-export function seekTour(t) { t0 = performance.now() - t * 1000; if (!path) path = buildTour(); const i = Math.round(t * HZ) * 3; return { p: Array.from(path.pos.slice(i, i + 3)).map(Math.round), l: Array.from(path.look.slice(i, i + 3)).map(Math.round) }; }
+export const tourPath = () => path || (path = buildTour());
+export function seekTour(t) { t0 = performance.now() - t * 1000; tourPath(); const i = Math.round(t * HZ) * 3; return { p: Array.from(path.pos.slice(i, i + 3)).map(Math.round), l: Array.from(path.look.slice(i, i + 3)).map(Math.round) }; }
 export function tourStep() {
   if (!ctx.touring) return;
   const t = (performance.now() - t0) / 1000;
@@ -150,7 +127,7 @@ function recLabel(state) { recState = state; $('rec').innerHTML = (state === 'on
 function startRec() {
   if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) { toast('This browser cannot record video. Try Chrome, Edge or Firefox on a computer.'); return; }
   const gl = ctx.renderer.domElement, scale = Math.min(1, 1280 / gl.clientWidth);
-  rc = document.createElement('canvas'); rc.width = Math.round(gl.clientWidth * scale / 2) * 2; rc.height = Math.round(gl.clientHeight * scale / 2) * 2; rx = rc.getContext('2d');
+  rc = document.createElement('canvas'); rc.width = Math.round(gl.clientWidth * scale / 2) * 2; rc.height = Math.round(gl.clientHeight * scale / 2) * 2; rx = rc.getContext('2d'); rx.imageSmoothingQuality = 'high';
   const mime = MIMES.find(m => MediaRecorder.isTypeSupported(m)) || '';
   try { rec = new MediaRecorder(rc.captureStream(30), Object.assign({ videoBitsPerSecond: 6e6 }, mime ? { mimeType: mime } : {})); } catch (e) { rec = null; toast('Recording could not start in this browser.'); return; }
   chunks = []; saveExt = /mp4/.test(rec.mimeType || mime) ? 'mp4' : 'webm';
@@ -166,8 +143,8 @@ function startRec() {
 function stopRec() { if (rec && rec.state !== 'inactive') rec.stop(); }
 function save() {
   if (!saveUrl) return;
-  const a = document.createElement('a'); a.href = saveUrl; a.download = 'thalassery-tour.' + saveExt; document.body.appendChild(a); a.click(); a.remove();
-  recLabel('idle'); toast('Saved thalassery-tour.' + saveExt + ' to your downloads.', 5000);
+  const a = document.createElement('a'); a.href = saveUrl; a.download = 'dubai-tour.' + saveExt; document.body.appendChild(a); a.click(); a.remove();
+  recLabel('idle'); toast('Saved dubai-tour.' + saveExt + ' to your downloads.', 5000);
 }
 function pill(x, y, w, h, r) { rx.beginPath(); rx.moveTo(x + r, y); rx.arcTo(x + w, y, x + w, y + h, r); rx.arcTo(x + w, y + h, x, y + h, r); rx.arcTo(x, y + h, x, y, r); rx.arcTo(x, y, x + w, y, r); rx.closePath(); }
 /** copy the finished frame to the recording canvas and draw the captions, labels and price tags over it */
@@ -203,5 +180,5 @@ export function initTour() {
   addEventListener('keydown', e => { if (e.key === 'Escape' && ctx.touring) endTour(false); });
   ctx.renderer.domElement.addEventListener('pointerdown', () => { if (ctx.touring) endTour(false); });
   ctx.renderer.domElement.addEventListener('wheel', () => { if (ctx.touring) endTour(false); }, { passive: true });
-  if (reduceMotion) $('tour').title = 'A ' + TOUR_T + ' second flight over the town';
+  if (reduceMotion) $('tour').title = 'A ' + TOUR_T + ' second flight over the city';
 }

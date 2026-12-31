@@ -19,10 +19,12 @@ function shrinkPhoto(file) {
     fr.readAsDataURL(file);
   });
 }
+/** the price as the owner would type it: 1.25M when that is exact, otherwise every digit, so saving never rounds it */
+const priceText = p => { const s = fmtP(p).replace(/^AED\s*/, ''); return parsePrice(s) === p ? s : Math.round(p).toLocaleString('en-US'); };
 function endEdit() { editId = null; for (const i of FIELDS) $(i).value = ''; $('fty').value = ''; formPhotos = []; renderFormPhotos(); $('fhead').textContent = 'Add a listing'; $('fplace').textContent = 'Add, then click its building'; $('fcancel').hidden = true; }
 function editListing(id) {
   const l = byId(id); if (!l) return;
-  editId = id; $('fa').value = l.address || ''; $('fp').value = fmtP(l.price).replace('\u20b9', ''); $('fb').value = l.beds || ''; $('fba').value = l.baths || ''; $('far').value = l.area || ''; $('fty').value = l.type || ''; $('ft').value = l.text || '';
+  editId = id; $('fa').value = l.address || ''; $('fp').value = priceText(l.price); $('fb').value = l.beds || ''; $('fba').value = l.baths || ''; $('far').value = l.area || ''; $('fty').value = l.type || ''; $('ft').value = l.text || '';
   formPhotos = (l.photos || []).slice(); renderFormPhotos(); showTab('manage');
   $('fhead').textContent = 'Edit listing'; $('fplace').textContent = 'Save changes'; $('fcancel').hidden = false; toast('Edit the fields, then press Save changes.');
 }
@@ -47,12 +49,12 @@ function applyMode() {
   const was = document.body.classList.contains('admin'), now = adm && unlocked;
   document.body.classList.toggle('admin', now); document.body.classList.toggle('viewas', unlocked && !adm);
   if (was !== now) { closeCard(); showTab('browse'); }
-  $('count').textContent = total().toLocaleString('en-IN') + ' buildings on the map, ' + STATE.listings.length + ' listings.';
+  $('count').textContent = total().toLocaleString('en-US') + ' buildings on the map, ' + STATE.listings.length + ' listings.';
   refresh();
 }
 
 function downloadSite() {
-  const html = buildPage({ title: STATE.brand || 'Thalassery properties', css: $('css').textContent, state: JSON.stringify(STATE).replace(/</g, '\\u003c'), map: $('mapdata').textContent, earth: $('earth').textContent, app: $('app').textContent });
+  const html = buildPage({ title: STATE.brand || 'Dubai properties', css: $('css').textContent, state: JSON.stringify(STATE).replace(/</g, '\\u003c'), map: $('mapdata').textContent, surfaces: $('surfaces').textContent, earth: $('earth').textContent, app: $('app').textContent });
   const u = URL.createObjectURL(new Blob([html], { type: 'text/html' })), a = document.createElement('a');
   a.href = u; a.download = 'index.html'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000);
   ctx.dirty = false; document.body.classList.remove('dirty');
@@ -72,7 +74,7 @@ export function initAdmin() {
   $('fcancel').onclick = endEdit;
   $('fplace').onclick = () => {
     const a = $('fa').value.trim(), p = parsePrice($('fp').value);
-    if (!a || !(p > 0)) { toast('Add an address and a price like 85 L or 1.2 Cr.'); return; }
+    if (!a || !(p > 0)) { toast('Add an address and a price like 1.25M or 850K.'); return; }
     const vals = { address: a, price: p, beds: +$('fb').value || 0, baths: +$('fba').value || 0, area: +$('far').value || 0, type: $('fty').value, text: $('ft').value.trim(), photos: formPhotos.slice() };
     if (editId != null) {
       const l = byId(editId), id = editId; if (l) { Object.assign(l, vals); delete l.sample; }
