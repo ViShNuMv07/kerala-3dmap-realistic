@@ -1,8 +1,10 @@
-// Decoded roads and railways, flyover height profiles, and spatial grids used for "is something here?" tests.
+// Decoded roads, flyover height profiles, the metro viaduct, and spatial grids used for "is something here?" tests.
 import { MAP, dec, sm, clamp } from './core.js';
 
 export const RK = MAP.rk;
-const W = { trunk: 15, primary: 13, secondary: 10.5, tertiary: 8, residential: 5.6, unclassified: 5.6, living_street: 4.2, service: 3.4, pedestrian: 4.5, footway: 1.8, path: 1.6, cycleway: 2, track: 3 };
+// how many lanes a road has when the map does not say (both directions together), and how wide the small ones are
+const LN = { trunk: 5, primary: 3, secondary: 3, tertiary: 2 }, LW = 3.55;
+const W = { residential: 7.2, unclassified: 7.0, living_street: 5.5, service: 5.2, pedestrian: 5, footway: 2.2, path: 1.8, cycleway: 2.6, track: 3.4 };
 
 function subdivide(p, max) {
   const o = [p[0], p[1]];
@@ -13,13 +15,13 @@ function subdivide(p, max) {
   return new Float32Array(o);
 }
 export const ROADS = MAP.r.map(r => {
-  const kind = RK[r[0]], f = r[2], main = r[0] <= 3;
-  let w = W[kind];
-  if (main && (f & 2)) w = Math.max(6.4, w * 0.62);        // one carriageway of a divided road
-  if (f & 8) w = Math.max(5, w * 0.6);                      // slip road
-  if (f & 32) w = Math.max(w, 7.5);                         // roundabout
+  const kind = RK[r[0]], f = r[2], main = r[0] <= 3, link = !!(f & 8), oneway = !!(f & 2);
+  const ln = r[3] || (link ? 1 : main ? (oneway ? LN[kind] : 2 * Math.ceil(LN[kind] / 2)) : 2);
+  let w = main ? ln * LW + (ln < 2 ? 2.2 : 1.3) : Math.max(W[kind], ln > 2 ? ln * 3.2 : 0);      // hard strips along the edges
+  if (!main && oneway && r[0] <= 6 && ln < 2) w = 5.6;
+  if (f & 32) w = Math.max(w, 8);                           // roundabout
   const bridge = !!(f & 1) && main;
-  return { k: r[0], kind, nm: r[1], f, pts: bridge ? subdivide(dec(r[3]), 10) : dec(r[3]), hw: w / 2, main, path: r[0] >= 8, bridge, oneway: !!(f & 2), ys: null };
+  return { k: r[0], kind, nm: r[1], f, ln, pts: bridge ? subdivide(dec(r[4]), 10) : dec(r[4]), hw: w / 2, main, path: r[0] >= 8, bridge, oneway, link, ys: null };
 });
 
 // ---- flyovers: connected bridge ways form a chain that ramps up, runs level, and ramps down again
@@ -57,7 +59,24 @@ export const ROADS = MAP.r.map(r => {
   }
 })();
 
-export const RAILS = MAP.rail.map(r => ({ f: r[0], pts: dec(r[1]), siding: !!(r[0] & 2) }));
+// ---- the metro runs on a viaduct: deck line, and its stations with the direction of the track
+export const DECK_Y = 10.5;
+export const METRO = (() => {
+  const p = subdivide(dec(MAP.metro.deck), 12), n = p.length / 2, cum = new Float32Array(n);
+  for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
+  const st = MAP.metro.st.map(([nm, x, z]) => {
+    let bd = 1e9, q = 0; for (let i = 0; i < n; i++) { const d = Math.hypot(p[i * 2] - x, p[i * 2 + 1] - z); if (d < bd) { bd = d; q = i; } }
+    const a = Math.max(0, q - 3), b = Math.min(n - 1, q + 3), dx = p[b * 2] - p[a * 2], dz = p[b * 2 + 1] - p[a * 2 + 1], l = Math.hypot(dx, dz) || 1;
+    return { nm, x: p[q * 2], z: p[q * 2 + 1], dx: dx / l, dz: dz / l, s: cum[q] };
+  });
+  return { p, n, cum, L: cum[n - 1], st };
+})();
+/** a point on the viaduct, s metres along it: [x, z, dx, dz] */
+export function deckAt(s) {
+  const { p, n, cum } = METRO; let lo = 0, hi = n - 2; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (cum[m] <= s) lo = m; else hi = m - 1; }
+  const l = cum[lo + 1] - cum[lo] || 1, t = (s - cum[lo]) / l, dx = p[lo * 2 + 2] - p[lo * 2], dz = p[lo * 2 + 3] - p[lo * 2 + 1];
+  return [p[lo * 2] + dx * t, p[lo * 2 + 1] + dz * t, dx / l, dz / l];
+}
 
 // ---- uniform grid of line segments with a half-width: fast "am I on a road?" tests
 export function makeGrid(C = 40) {
@@ -86,9 +105,9 @@ export function makeGrid(C = 40) {
     blocked(x, z, m) { return this.dist(x, z) < m; },
   };
 }
-export const roadGrid = makeGrid(), mainGrid = makeGrid(), railGrid = makeGrid();
+export const roadGrid = makeGrid(), mainGrid = makeGrid(), metroGrid = makeGrid();
 for (const r of ROADS) { roadGrid.addLine(r.pts, r.hw); if (r.main) mainGrid.addLine(r.pts, r.hw); }
-for (const r of RAILS) railGrid.addLine(r.pts, 2.2);
+metroGrid.addLine(METRO.p, 5.2);
 
 /** all ground lines in one geometry builder: a ribbon with (across, along, class) per vertex */
 export function ribbon(out, p, hw, y, cls, ys, y0 = 0) {

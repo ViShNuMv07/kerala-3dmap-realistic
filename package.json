@@ -1,12 +1,14 @@
 {
-  "name": "kerala-3dmap-realistic",
-  "version": "2.0.0",
+  "name": "dubai-3dmap-realistic",
+  "version": "3.0.0",
   "private": true,
-  "description": "Realistic 3D property map of Thalassery, Kerala. Builds to a single self-contained index.html.",
+  "description": "Realistic 3D property map of Downtown Dubai, UAE. Builds to a single self-contained index.html.",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
     "map": "python3 tools/build_map.py",
+    "textures": "python3 tools/build_textures.py",
+    "globe": "python3 tools/build_globe.py",
     "test": "node test/admin_test.mjs && node test/feature_test.mjs && node test/layout_test.mjs && node test/guard_test.mjs",
     "fps": "node test/fps_test.mjs"
   },

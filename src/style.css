@@ -5,7 +5,7 @@
   color-scheme:light;
   --display:'Bricolage Grotesque','Avenir Next','Segoe UI',system-ui,sans-serif;
   --body:'Instrument Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
-  --glass:rgba(250,247,241,.86); --glass-2:rgba(250,247,241,.945); --solid:#f8f5ef;
+  --glass:rgba(250,247,241,.93); --glass-2:rgba(250,247,241,.945); --solid:#f8f5ef;
   --ink:#171a20; --ink-2:#434852; --ink-3:#656b77;
   --line:rgba(23,26,32,.12); --field:rgba(23,26,32,.06); --field-2:rgba(23,26,32,.11);
   --accent:#f2b23e; --accent-ink:#1d1503; --accent-text:#855300;
@@ -17,7 +17,7 @@
 }
 body.dusk{
   color-scheme:dark;
-  --glass:rgba(17,21,29,.80); --glass-2:rgba(17,21,29,.955); --solid:#141922;
+  --glass:rgba(17,21,29,.90); --glass-2:rgba(17,21,29,.955); --solid:#141922;
   --ink:#f2f4f7; --ink-2:#c7ccd6; --ink-3:#9da5b3;
   --line:rgba(255,255,255,.14); --field:rgba(255,255,255,.08); --field-2:rgba(255,255,255,.15);
   --accent-text:#f5c25f; --good:#45d08a; --danger:#ff8a78; --focus:#8ab8ff;
@@ -42,7 +42,8 @@ body:not(.admin) .adm,body:not(.admin) .admp{display:none!important}
 /* ---------- the floating layer */
 #hud{position:fixed;inset:0;z-index:10;pointer-events:none;user-select:none;-webkit-user-select:none}
 #hud>*{pointer-events:auto;transition:opacity .45s}
-.glass{background:var(--glass);color:var(--ink);border:1px solid var(--line);box-shadow:var(--shadow);-webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);transition:background-color .7s,color .7s,border-color .7s,opacity .45s}
+/* (no backdrop-filter here: over a picture that changes in every frame each blurred panel costs about a millisecond) */
+.glass{background:var(--glass);color:var(--ink);border:1px solid var(--line);box-shadow:var(--shadow);transition:background-color .7s,color .7s,border-color .7s,opacity .45s}
 body.intro #hud>*:not(#toast),body.touring #panel,body.touring #tools,body.touring #timebar,body.touring #timepop,body.touring #credit,body.touring #cntbox{opacity:0;pointer-events:none}
 body.intro #labels,body.intro #tags{visibility:hidden}
 
@@ -73,7 +74,7 @@ select{height:34px;padding:0 8px;border:1px solid var(--line);border-radius:var(
 
 /* ---------- property panel */
 /* the panel is the one large surface: it is nearly opaque instead of blurred, because blurring that much of a moving map every frame costs frame rate */
-#panel{position:absolute;left:var(--gap);top:calc(var(--gap) + 58px);bottom:var(--gap);width:var(--panel-w);display:flex;flex-direction:column;border-radius:var(--r-lg);overflow:hidden;background:var(--glass-2);-webkit-backdrop-filter:none;backdrop-filter:none}
+#panel{position:absolute;left:var(--gap);top:calc(var(--gap) + 58px);bottom:var(--gap);width:var(--panel-w);display:flex;flex-direction:column;border-radius:var(--r-lg);overflow:hidden;background:var(--glass-2)}
 body.pclosed #panel{bottom:auto;width:auto;min-width:200px;max-width:var(--panel-w)}
 body.pclosed #tabs,body.pclosed #pbody{display:none}
 #sheet{display:flex;align-items:center;gap:10px;flex:none;width:100%;padding:15px 16px 13px;border:0;background:none;text-align:left;font:700 17px/1.2 var(--display);letter-spacing:-.01em}

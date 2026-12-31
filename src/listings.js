@@ -1,7 +1,7 @@
 // Listings: filters, the list, floating price tags, the detail card with photos, nearby places and
 // the WhatsApp inquiry, and picking a building on the map.
 import { THREE, $, STATE, MAP, ctx, esc, emit, on, LL, nameOf } from './core.js';
-import { B, setHot, pickAt, buildingAt } from './buildings.js';
+import { B, groups, setHot, pickAt, buildingAt, roofAt } from './buildings.js';
 import { AREAS } from './ground.js';
 import { risen, finishBuild } from './anim.js';
 import { flyToPoint, reduceMotion } from './camera.js';
@@ -9,21 +9,23 @@ import { icon, glyph } from './icons.js';
 import { toast, isAdmin, showDetail, showTab, setPanel, setSheetLabel, isPhone, closePops } from './ui.js';
 
 export const F = { min: 0, max: 1000, beds: 0, q: '', sort: 'new' };
-let PMAX = 1e7, sel = null, pickFor = null, hoverId = null;
+let PMAX = 1e6, sel = null, pickFor = null, hoverId = null;
 const hot = new Map(), tagEls = new Map();
 
+const CUR = 'AED\u00a0', short = (x, u) => CUR + (x >= 100 ? x.toFixed(0) : x >= 10 ? x.toFixed(1) : x.toFixed(2)).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') + u;
+/** prices in dirhams: AED 1.25M, AED 850K, AED 9,500 */
 export const fmtP = v => {
-  if (v >= 1e7) { const x = v / 1e7; return '\u20b9' + (x >= 10 ? x.toFixed(1) : x.toFixed(2)).replace(/\.?0+$/, '') + ' Cr'; }
-  if (v >= 1e5) { const x = v / 1e5; return '\u20b9' + (x >= 10 ? x.toFixed(0) : x.toFixed(1)).replace(/\.0$/, '') + ' L'; }
-  return '\u20b9' + Math.round(v).toLocaleString('en-IN');
+  if (v >= 999.5e6) return short(v / 1e9, 'B');
+  if (v >= 999500) return short(v / 1e6, 'M');
+  if (v >= 1e4) return short(v / 1e3, 'K');
+  return CUR + Math.round(v).toLocaleString('en-US');
 };
-export const fullP = v => '\u20b9' + Math.round(v).toLocaleString('en-IN');
+export const fullP = v => CUR + Math.round(v).toLocaleString('en-US');
+const UNIT = { k: 1e3, thousand: 1e3, m: 1e6, mn: 1e6, mil: 1e6, mio: 1e6, million: 1e6, b: 1e9, bn: 1e9, billion: 1e9 };
+/** "1.25M", "850k", "AED 2,400,000", "2.4 million" -> dirhams; a unit it does not know is an error, not a price of 85 dirhams */
 export function parsePrice(s) {
-  s = String(s).toLowerCase().replace(/[,\u20b9]|rs\.?|inr/g, '').trim();
-  const m = s.match(/([\d.]+)\s*(crore|cr|lakhs?|lacs?|lac|l|k|m)?/); if (!m) return NaN;
-  let v = parseFloat(m[1]); const u = m[2] || '';
-  if (u[0] === 'c') v *= 1e7; else if (u[0] === 'l') v *= 1e5; else if (u === 'k') v *= 1e3; else if (u === 'm') v *= 1e6;
-  return v;
+  const m = String(s).toLowerCase().replace(/[,\u00a0]|aed|dhs?\.?|dirhams?/g, ' ').replace(/(\d) (?=\d{3}\b)/g, '$1').match(/(\d+(?:\.\d+)?|\.\d+)\s*([a-z]*)/); if (!m) return NaN;
+  const v = parseFloat(m[1]), u = m[2]; return !u ? v : UNIT[u] ? v * UNIT[u] : v >= 1e4 ? v : NaN;
 }
 export function touch() { ctx.dirty = true; document.body.classList.add('dirty'); }
 const all = () => STATE.listings;
@@ -34,7 +36,7 @@ const inFilter = l => l.price >= F.min / 1000 * PMAX - 1 && (F.max >= 1000 || l.
   && (!F.q || ((l.address || '') + ' ' + (l.text || '') + ' ' + (l.type || '')).toLowerCase().includes(F.q));
 export const visL = l => placed(l) && inFilter(l);
 const filtered = () => F.min > 0 || F.max < 1000 || F.beds || F.q;
-const facts = l => { const a = []; if (l.beds) a.push(l.beds + ' bed'); if (l.baths) a.push(l.baths + ' bath'); if (l.area) a.push(Number(l.area).toLocaleString('en-IN') + ' sq ft'); if (l.type) a.push(esc(l.type)); return a; };
+const facts = l => { const a = []; if (l.beds) a.push(l.beds + ' bed'); if (l.baths) a.push(l.baths + ' bath'); if (l.area) a.push(Number(l.area).toLocaleString('en-US') + ' sq ft'); if (l.type) a.push(esc(l.type)); return a; };
 export const selected = () => sel;
 
 export function refresh() {
@@ -119,13 +121,13 @@ export function openCard(id, fly) {
   const ph = l.photos || [], b = placed(l) ? B[l.bi] : null, adm = isAdmin(), f = [];
   if (l.beds) f.push(icon('bed') + l.beds + (l.beds > 1 ? ' beds' : ' bed'));
   if (l.baths) f.push(icon('bath') + l.baths + (l.baths > 1 ? ' baths' : ' bath'));
-  if (l.area) f.push(icon('area') + Number(l.area).toLocaleString('en-IN') + ' sq ft');
+  if (l.area) f.push(icon('area') + Number(l.area).toLocaleString('en-US') + ' sq ft');
   if (l.type) f.push(icon('build') + esc(l.type));
-  const near = b ? nearby(b) : [], short = fmtP(l.price), full = fullP(l.price);
+  const near = b ? nearby(b) : [], brief = fmtP(l.price), full = fullP(l.price);
   $('detail').innerHTML = '<div class="dhead"><button type="button" id="dback" class="lnk">' + icon('back') + 'All properties</button><button type="button" id="dshare" class="lnk">' + icon('share') + 'Share</button></div>'
     + (ph.length ? '<div class="gal"><div class="gscroll" id="gscroll" tabindex="0" aria-label="Photos">' + ph.map((s, i) => '<img src="' + esc(s) + '" alt="Photo ' + (i + 1) + ' of ' + ph.length + '">').join('') + '</div>'
       + (ph.length > 1 ? '<button type="button" class="gb gl" id="gprev" aria-label="Previous photo">' + icon('back') + '</button><button type="button" class="gb gr" id="gnext" aria-label="Next photo">' + icon('back', 'flip') + '</button><span class="gc" id="gcnt"></span>' : '') + '</div>' : '')
-    + '<div class="dprice">' + short + (short !== full ? '<small>' + full + '</small>' : '') + '</div>'
+    + '<div class="dprice">' + brief + (brief !== full ? '<small>' + full + '</small>' : '') + '</div>'
     + '<h2 class="daddr">' + esc(l.address) + '</h2>'
     + (f.length ? '<div class="facts">' + f.map(x => '<span>' + x + '</span>').join('') + '</div>' : '')
     + (l.sample && adm ? '<p class="note">This is a sample listing. Edit or delete it.</p>' : '')
@@ -152,14 +154,14 @@ export function openCard(id, fly) {
   if (b) { const ll = LL(b.cx, b.cz); dir.href = 'https://www.google.com/maps/dir/?api=1&destination=' + ll[1].toFixed(6) + ',' + ll[0].toFixed(6); } else dir.hidden = true;
   if (call.hidden || dir.hidden) call.parentNode.classList.add('one');
   const nl = $('detail').querySelector('.near');
-  if (nl) nl.onclick = e => { const t = e.target.closest('button'); if (!t) return; const p = near[+t.dataset.n]; ctx.ctl.autoRotate = false; flyToPoint(p.x, 0, p.z, 60, 1.8); if (isPhone()) setPanel(false); };
+  if (nl) nl.onclick = e => { const t = e.target.closest('button'); if (!t) return; const p = near[+t.dataset.n]; ctx.ctl.autoRotate = false; flyToPoint(p.x, p.z, roofAt(p.x, p.z), 60, 1.8); if (isPhone()) setPanel(false); };
   if (adm) {
     $('dedit').onclick = () => emit('edit', l.id);
     $('dmove').onclick = () => startPick(l.id);
     $('ddel').onclick = () => removeListing(l.id);
   }
   showDetail(true); refresh();
-  if (fly && b) flyToPoint(b.cx, Math.min(b.h, 25) * 0.5, b.cz, Math.max(Math.sqrt(b.area), 0.6 * Math.hypot(b.bb[2] - b.bb[0], b.bb[3] - b.bb[1])), 2.2, () => { if (!reduceMotion && sel === id) ctx.ctl.autoRotate = true; });
+  if (fly && b) flyToPoint(b.cx, b.cz, b.top || b.h, Math.max(Math.sqrt(b.area), 0.6 * Math.hypot(b.bb[2] - b.bb[0], b.bb[3] - b.bb[1])), 2.2, () => { if (!reduceMotion && sel === id) ctx.ctl.autoRotate = true; });
 }
 export function removeListing(id) {
   STATE.listings = all().filter(x => x.id !== id); if (sel === id) { sel = null; showDetail(false); }
@@ -175,15 +177,22 @@ export function startPick(t) {
 export function cancelPick(silent) { if (pickFor == null) return; pickFor = null; ctx.renderer.domElement.style.cursor = ''; if (!silent) toast('Cancelled.'); }
 
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), box = new THREE.Box3(), hp = new THREE.Vector3();
+const parts = bi => (B[bi].grp ? groups.get(B[bi].grp) : [bi]);         // a tower is often made of several sections
+/** the listed building at this spot of the screen, unless another building stands in front of it */
 function listingUnder(x, y) {
   const r = ctx.renderer.domElement.getBoundingClientRect(); ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, ctx.cam);
   let best = null, bd = 1e9;
   for (const l of all()) {
-    if (!visL(l)) continue; const b = B[l.bi];
-    box.min.set(b.bb[0], 0, b.bb[1]); box.max.set(b.bb[2], b.h, b.bb[3]);
-    if (ray.ray.intersectBox(box, hp)) { const d = hp.distanceTo(ctx.cam.position); if (d < bd) { bd = d; best = l; } }
+    if (!visL(l)) continue;
+    for (const i of parts(l.bi)) {
+      const b = B[i]; box.min.set(b.bb[0], b.y0, b.bb[1]); box.max.set(b.bb[2], b.h, b.bb[3]);
+      if (ray.ray.intersectBox(box, hp)) { const d = hp.distanceTo(ctx.cam.position); if (d < bd) { bd = d; best = l; } }
+    }
   }
-  return best;
+  if (!best) return null;
+  const hit = pickAt(x, y); if (!hit || hit.bi < 0) return best;
+  const key = B[hit.bi].key; if (B[best.bi].key === key) return best;
+  return all().find(l => visL(l) && B[l.bi].key === key) || (hit.d < bd - 2 ? null : best);
 }
 export function initListings() {
   const el = ctx.renderer.domElement; let down = null, lastMove = 0;
@@ -233,15 +242,21 @@ export function initListings() {
 
 // ---- price tags follow their buildings
 const vv = new THREE.Vector3();
+let pbox = null, nth = 0;                     // where the side panel is: a tag half under it would only shine through
 export function tagStep() {
   const cam = ctx.cam, W = innerWidth, H = innerHeight, live = !ctx.touring && !ctx.introOn;
+  if (nth++ % 10 === 0) pbox = $('panel').getBoundingClientRect();
   for (const l of all()) {
     const el = tagEls.get(l.id); if (!el) continue;
     let show = live && (visL(l) || l.id === sel) && placed(l) && risen(B[l.bi].delay);
     if (show) {
-      const b = B[l.bi]; vv.set(b.cx, b.h + 5, b.cz).project(cam);
+      const b = B[l.bi]; vv.set(b.cx, (b.top || b.h) + 5, b.cz).project(cam);
       if (vv.z > 1 || Math.abs(vv.x) > 1.1 || Math.abs(vv.y) > 1.1) show = false;
-      else { el.style.transform = 'translate(' + ((vv.x * 0.5 + 0.5) * W).toFixed(1) + 'px,' + ((-vv.y * 0.5 + 0.5) * H).toFixed(1) + 'px) translate(-50%,-100%)'; el.style.zIndex = l.id === sel ? 2000 : Math.round(1000 * (1 - vv.z)); }
+      else {
+        const x = (vv.x * 0.5 + 0.5) * W, y = (-vv.y * 0.5 + 0.5) * H, w = (el._w || (el._w = el.offsetWidth) || 90) / 2 - 6;
+        if (pbox.width > 0 && x - w < pbox.right && x + w > pbox.left && y > pbox.top + 6 && y - 34 < pbox.bottom) show = false;
+        else { el.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%,-100%)'; el.style.zIndex = l.id === sel ? 2000 : Math.round(1000 * (1 - vv.z)); }
+      }
     }
     if (el._on !== show) { el._on = show; el.style.display = show ? 'block' : 'none'; }
   }
